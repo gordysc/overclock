@@ -6,6 +6,7 @@
 #[cfg(test)]
 mod bindings;
 pub mod client;
+pub mod endpoint;
 pub mod frame;
 pub mod ids;
 pub mod message;

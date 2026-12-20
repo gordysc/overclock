@@ -12,11 +12,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-# IDs, units and worker messages. The engine stores them as they arrive.
-overclock-protocol = { path = "../protocol" }
+# IDs, units and worker messages, which the engine stores as they arrive. Also the lock files.
+overclock-protocol.workspace = true
 thiserror.workspace = true
 
 # Cargo builds these for the tests only.
 [dev-dependencies]
 # Counts the bytes that a closure allocates.
 allocation-counter = "0.8"
+tempfile.workspace = true

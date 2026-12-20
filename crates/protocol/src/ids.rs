@@ -142,7 +142,7 @@ pub struct InvalidSecretError;
 
 /// The secret of a credential: 32 random bytes as 64 lowercase hexadecimal characters.
 // The type has no `Display`, and its `Debug` hides the value, so that no log or error shows it. Only
-// serde writes the value, because a message must carry it. `text_type!` does not fit here, because
+// serde and `expose` give the value. `text_type!` does not fit here, because
 // its `Debug`, `Display` and equality are not safe for a secret.
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(specta::Type), specta(type = String))]
@@ -165,6 +165,17 @@ impl Secret {
                 .bytes()
                 .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
         valid.then_some(Self(text)).ok_or(InvalidSecretError)
+    }
+
+    /// Makes a secret from random bytes.
+    pub fn from_random(bytes: [u8; 32]) -> Self {
+        // `{:02x}` writes one byte as two lowercase hexadecimal characters.
+        Self(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+
+    /// Returns the value. Use it only to write the secret to a private file.
+    pub fn expose(&self) -> &str {
+        &self.0
     }
 }
 

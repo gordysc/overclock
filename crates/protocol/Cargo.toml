@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Reads the user ID of the process, to check who owns a directory.
+rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Implements the equality of `Secret`.
@@ -25,6 +27,7 @@ allocation-counter = "0.8"
 specta = { version = "=2.0.0-rc.29", features = ["derive"] }
 specta-serde = "=0.0.16"
 specta-typescript = "=0.0.16"
+tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 # Inherit the lint levels from the root Cargo.toml.
