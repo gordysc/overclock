@@ -53,7 +53,7 @@ Start with one Cargo workspace, one frontend and one .NET solution. These are pr
 | `crates/overclock` | One executable with CLI, daemon and MCP modes. Dispatch only. |
 | `crates/protocol` | Frames, IDs, units, version negotiation, sequences and decode checks that all schemas share. The private directories and lock files. The worker schema. Versioned client messages, pagination and errors. Shared IPC client. |
 | `crates/engine/src/daemon` | Own the endpoint: locks, socket, credentials, connections and the idle exit. |
-| `crates/engine/src/targets` | List and resolve targets. Reconcile Aspire resources, CLR discovery and restart generations. |
+| `crates/engine/src/targets` | Give each process an opaque target ID, resolve it and start the workers. Reconcile Aspire resources, CLR discovery and restart generations. |
 | `crates/engine/src/capture` | Authorize and lease targets, supervise workers, enforce budgets, finish or recover recordings. |
 | `crates/engine/src/evidence` | Accept sanitized batches, serve time ranges and immutable snapshots, control retention. Own SQLite and block formats. |
 | `crates/engine/src/analysis` | Compute route summaries, trees, findings and comparisons from a bounded evidence snapshot. No process access. |
