@@ -9,5 +9,8 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../Overclock.Collector/Overclock.Collector.csproj" />
+    <!-- The tests start these programs as separate processes from the output directory. -->
+    <ProjectReference Include="../../fixtures/Overclock.Fixtures.Reader/Overclock.Fixtures.Reader.csproj" />
+    <ProjectReference Include="../../fixtures/Overclock.Fixtures.Workload/Overclock.Fixtures.Workload.csproj" />
   </ItemGroup>
 </Project>

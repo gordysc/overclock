@@ -69,12 +69,14 @@ pnpm --dir apps/desktop test
 
 # Collector
 dotnet build collector
-dotnet test --solution collector/Overclock.Collector.slnx
+dotnet test --solution collector/Overclock.Collector.slnx --output Detailed
 ```
 
 The frontend uses [Vite+](https://viteplus.dev/guide/), which bundles Vite, Vitest, Oxlint and Oxfmt. `check` runs the format, lint and type checks together. To fix format and lint errors, run `pnpm --dir apps/desktop check --fix`. The install provides Vite+, so you do not need a global `vp`.
 
 Cargo commands without `-p` or `--workspace` cover the headless crates only. `scripts/check-headless.sh` builds those crates and fails if their dependencies include Tauri or a webview.
+
+The collector tests start their own .NET processes and attach to them. [Fixtures](https://github.com/gordysc/overclock/blob/master/fixtures/README.md) explains how to run the same check by hand.
 
 ## Change the client schema
 

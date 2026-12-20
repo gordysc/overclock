@@ -1,4 +1,6 @@
 <Solution>
   <Project Path="Overclock.Collector/Overclock.Collector.csproj" />
   <Project Path="Overclock.Collector.Tests/Overclock.Collector.Tests.csproj" />
+  <Project Path="../fixtures/Overclock.Fixtures.Reader/Overclock.Fixtures.Reader.csproj" />
+  <Project Path="../fixtures/Overclock.Fixtures.Workload/Overclock.Fixtures.Workload.csproj" />
 </Solution>
