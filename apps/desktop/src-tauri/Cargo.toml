@@ -6,11 +6,16 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+# Inherit the lint levels from the root Cargo.toml.
 [lints]
 workspace = true
 
+# Crates that only build.rs uses. They are not linked into the application.
 [build-dependencies]
+# Reads tauri.conf.json and the capability files before the crate compiles.
 tauri-build.workspace = true
 
+# Crates that are linked into the application.
 [dependencies]
+# Opens the native window and serves the built frontend to the webview.
 tauri.workspace = true
