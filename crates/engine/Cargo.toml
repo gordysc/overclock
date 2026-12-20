@@ -26,8 +26,18 @@ serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 # `net` has the Unix sockets, `rt` the tasks, `sync` the channels, `signal` the handlers for SIGTERM
-# and SIGINT, `time` the timers and `macros` the `select!` macro.
-tokio = { workspace = true, features = ["macros", "net", "rt", "signal", "sync", "time"] }
+# and SIGINT, `time` the timers and `macros` the `select!` macro. `process` starts a worker and
+# `io-util` moves the bytes of its pipes.
+tokio = { workspace = true, features = [
+  "io-util",
+  "macros",
+  "net",
+  "process",
+  "rt",
+  "signal",
+  "sync",
+  "time",
+] }
 tracing.workspace = true
 zstd.workspace = true
 
