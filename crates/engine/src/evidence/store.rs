@@ -1,11 +1,11 @@
 //! The entry point of the evidence store.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use super::catalog::Catalog;
+use super::directory::DataDirectory;
 use super::error::EvidenceError;
-use super::files::{DataDirectory, Disk, SystemDisk};
+use super::files::{Disk, PrivateFiles, SystemDisk};
 
 /// The settings of an [`EvidenceStore`].
 #[derive(Debug, Clone)]
@@ -43,19 +43,19 @@ pub struct EvidenceStore {
 }
 
 impl EvidenceStore {
-    /// Opens the store in `directory`, or creates it there.
+    /// Opens the store in the directory, or creates it there.
     ///
     /// An older catalog gets a backup in `backups` and then the current schema. The store never
     /// changes a catalog of a newer version or of another program.
     ///
-    /// The caller must hold the lifetime lock of the daemon, so that only one process writes.
+    /// The store keeps `data`, so no other engine can write until the store closes.
     ///
     /// # Errors
     ///
     /// Returns an error when the directory or the catalog is not private, when the disk has too
     /// little free space for a necessary write, or when a file or the database fails.
-    pub fn open(directory: &Path, options: StoreOptions) -> Result<Self, EvidenceError> {
-        let files = DataDirectory::open(directory, options.disk, options.reserve_bytes)?;
+    pub fn open(data: DataDirectory, options: StoreOptions) -> Result<Self, EvidenceError> {
+        let files = PrivateFiles::open(data, options.disk, options.reserve_bytes)?;
         let catalog = Catalog::open(files)?;
         Ok(Self { catalog })
     }

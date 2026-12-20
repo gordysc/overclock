@@ -3,11 +3,10 @@
 use std::ffi::OsStr;
 use std::fs::{self, Permissions};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier};
-use std::thread;
 
 use rusqlite::params;
 use rustix::fs::Mode;
@@ -15,7 +14,7 @@ use rustix::process::{geteuid, umask};
 use tempfile::TempDir;
 
 use super::*;
-use crate::evidence::{Disk, EvidenceStore, StoreOptions, SystemDisk};
+use crate::evidence::{DataDirectory, Disk, EvidenceStore, StoreOptions, SystemDisk};
 
 /// The free space that the store of a test must leave.
 const RESERVE: u64 = 1000;
@@ -62,29 +61,47 @@ impl Disk for FakeDisk {
     }
 }
 
-/// A data directory that does not exist yet, with a path that is not UTF-8.
+/// A data directory without a catalog. Its path is not UTF-8.
 struct Place(TempDir);
 
 impl Place {
     fn new() -> Self {
-        Self(TempDir::new().expect("a temporary directory"))
+        let place = Self(TempDir::new().expect("a temporary directory"));
+        let created = fs::DirBuilder::new().mode(0o700).create(place.root());
+        created.expect("a free name");
+        place
+    }
+
+    /// Copies the files of an open catalog. A stopped process leaves them in this state.
+    fn stopped(&self) -> Self {
+        let place = Self::new();
+        drop(place.open(&[]).expect("an empty catalog"));
+        for file in [CATALOG, SIDE_FILES[0]] {
+            fs::copy(self.file(file), place.file(file)).expect("a copy");
+        }
+        place
     }
 
     fn root(&self) -> PathBuf {
-        self.0
-            .path()
-            .join(OsStr::from_bytes(b"new/it's 100% \xff?"))
+        self.0.path().join(OsStr::from_bytes(b"it's 100% \xff?"))
     }
 
     fn file(&self, entry: &str) -> PathBuf {
         self.root().join(entry)
     }
 
+    /// Takes the directory, or returns `None` when a store has it.
+    fn acquire(&self) -> Option<DataDirectory> {
+        // A slash at the end must not make the store follow a link.
+        DataDirectory::acquire(&self.root().join("")).expect("a lock file")
+    }
+
+    fn files(&self, disk: Arc<dyn Disk>) -> Result<PrivateFiles, EvidenceError> {
+        PrivateFiles::open(self.acquire().expect("no writer"), disk, RESERVE)
+    }
+
     fn open_on(&self, disk: Arc<dyn Disk>, migrations: &[&str]) -> Result<Catalog, EvidenceError> {
-        Catalog::open_with(
-            DataDirectory::open(&self.root(), disk, RESERVE)?,
-            migrations,
-        )
+        Catalog::open_with(self.files(disk)?, migrations)
     }
 
     fn open(&self, migrations: &[&str]) -> Result<Catalog, EvidenceError> {
@@ -150,7 +167,7 @@ fn each_file_is_private_also_without_a_umask() {
     let catalog = place.open(THREE_VERSIONS).expect("a migrated catalog");
     insert(&catalog, "w", "c", 0).expect("a valid row");
 
-    for directory in [ROOT_AND_PARENT, &DIRECTORIES].concat() {
+    for directory in DIRECTORIES {
         assert_eq!(mode(&place.file(directory)), 0o700, "{directory}");
     }
     for file in [
@@ -162,9 +179,6 @@ fn each_file_is_private_also_without_a_umask() {
         assert_eq!(mode(&place.file(file)), 0o600, "{file}");
     }
 }
-
-/// The data directory and the parent that the store creates.
-const ROOT_AND_PARENT: &[&str] = &[".", ".."];
 
 #[test]
 fn a_place_that_is_not_private_is_refused() {
@@ -197,9 +211,8 @@ fn a_place_that_is_not_private_is_refused() {
         drop(place.open(MIGRATIONS).expect("a new catalog"));
         change(&place, &place.0.path().join("outside"));
 
-        // A slash at the end must not make the store follow a link.
-        let root = place.root().join("");
-        let result = EvidenceStore::open(&root, StoreOptions::default());
+        let data = place.acquire().expect("no writer");
+        let result = EvidenceStore::open(data, StoreOptions::default());
         match result {
             Err(EvidenceError::NotPrivate { path, .. }) => {
                 assert_eq!(path, Path::new(expected), "case {index}");
@@ -214,7 +227,9 @@ fn a_directory_of_another_user_is_refused() {
     if geteuid().is_root() {
         return;
     }
-    let result = DataDirectory::open(Path::new("/"), Arc::new(SystemDisk), 0);
+    let files = Place::new().files(Arc::new(SystemDisk));
+    // An absolute entry replaces the path of the data directory.
+    let result = files.expect("a private directory").ensure_directory("/");
     let Err(EvidenceError::NotPrivate { reason, .. }) = result else {
         panic!("{result:?}");
     };
@@ -226,7 +241,7 @@ fn a_write_leaves_the_reserve() {
     let place = Place::new();
     let low = place.open_on(FakeDisk::new(RESERVE - 1, None), &[]);
     assert!(matches!(low, Err(EvidenceError::LowDisk)), "{low:?}");
-    assert!(!place.root().exists(), "nothing exists after a refusal");
+    assert!(!place.file(CATALOG).exists(), "a refusal creates no file");
     drop(
         place
             .open_on(FakeDisk::new(RESERVE, None), &[])
@@ -283,15 +298,28 @@ fn the_system_disk_reports_its_free_space() {
     let place = Place::new();
     let free = SystemDisk.available(place.0.path()).expect("a disk");
     assert!(free > 0);
-    let missing = SystemDisk.available(&place.root());
+    let missing = SystemDisk.available(&place.file("missing"));
     assert!(missing.is_err());
 
     let options = StoreOptions {
         reserve_bytes: 0,
         ..StoreOptions::default()
     };
-    let store = EvidenceStore::open(&place.root(), options).expect("a new store");
+    let data = place.acquire().expect("no writer");
+    let store = EvidenceStore::open(data, options).expect("a new store");
     assert_eq!(store.access(), Access::ReadWrite);
+}
+
+#[test]
+fn an_open_catalog_keeps_other_engines_away() {
+    let place = Place::new();
+    // A catalog of a newer version also keeps the directory.
+    for migrations in [THREE_VERSIONS, MIGRATIONS] {
+        let catalog = place.open(migrations).expect("a catalog");
+        assert!(place.acquire().is_none());
+        drop(catalog);
+        assert!(place.acquire().is_some());
+    }
 }
 
 #[test]
@@ -321,7 +349,7 @@ fn an_unfinished_creation_continues() {
 #[test]
 fn a_failure_at_each_step_leaves_a_catalog_that_opens_again() {
     for kind in [ErrorKind::StorageFull, ErrorKind::Other] {
-        // Each start has fewer steps left: no directory, and a catalog with a row.
+        // Each start has fewer steps left: no catalog, and a catalog with a row.
         for has_catalog in [false, true] {
             let mut failures = 0;
             loop {
@@ -350,8 +378,8 @@ fn a_failure_at_each_step_leaves_a_catalog_that_opens_again() {
                 }
                 failures += 1;
             }
-            // New: 2 files, 4 directories, 3 migrations. Old: 2 for the backup, 3 migrations.
-            assert_eq!(failures, if has_catalog { 5 } else { 9 });
+            // New: 1 file, 4 directories, 3 migrations. Old: 2 for the backup, 3 migrations.
+            assert_eq!(failures, if has_catalog { 5 } else { 8 });
         }
     }
 }
@@ -361,10 +389,11 @@ fn a_migration_first_saves_the_old_catalog() {
     let place = Place::new();
     let catalog = place.open(MIGRATIONS).expect("a new catalog");
     insert(&catalog, "w", "before", 1).expect("a valid row");
+    // The catalog is still open, so the row is only in the write-ahead log.
+    let place = place.stopped();
     // A stopped backup left this file.
     fs::write(place.file(UNFINISHED_BACKUP), "part").expect("a free name");
 
-    // The first connection stays open, so the row is only in the write-ahead log.
     let migrated = place.open(THREE_VERSIONS).expect("a migrated catalog");
     insert(&migrated, "w", "after", 2).expect("a valid row");
 
@@ -427,15 +456,10 @@ fn a_newer_catalog_is_read_only_and_does_not_change() {
     let newer = Place::new();
     let writer = newer.open(&THREE_VERSIONS[..2]).expect("a new catalog");
     insert(&writer, "w", "c", 7).expect("a valid row");
-    // While the writer is open, its version and its row are only in the write-ahead log. A copy of
-    // the two files is the state that a stopped process leaves.
-    let place = Place::new();
-    drop(place.open(&[]).expect("an empty catalog"));
-    let files = [CATALOG, SIDE_FILES[0]];
-    for file in files {
-        fs::copy(newer.file(file), place.file(file)).expect("a copy");
-    }
-    let content = || files.map(|file| fs::read(place.file(file)).expect("a file"));
+    // While the writer is open, its version and its row are only in the write-ahead log.
+    let place = newer.stopped();
+    let content =
+        || [CATALOG, SIDE_FILES[0]].map(|file| fs::read(place.file(file)).expect("a file"));
     let before = content();
     assert!(before[1].len() > 1000, "the log has the content");
 
@@ -570,36 +594,6 @@ fn workspaces_and_similar_ids_never_mix() {
     assert_eq!(found("unknown"), []);
 }
 
-/// More than one open in a process is not supported, but it must not damage the catalog.
-#[test]
-fn parallel_opens_do_not_damage_the_catalog() {
-    const THREADS: usize = 8;
-    for start in [&[], MIGRATIONS] {
-        let place = Place::new();
-        if !start.is_empty() {
-            drop(place.open(start).expect("a new catalog"));
-        }
-        let barrier = Barrier::new(THREADS);
-        thread::scope(|scope| {
-            for thread in 0..THREADS {
-                let (place, barrier) = (&place, &barrier);
-                scope.spawn(move || {
-                    barrier.wait();
-                    let catalog = place.open(THREE_VERSIONS).expect("an open");
-                    for row in 0..5 {
-                        insert(&catalog, "w", &format!("{thread}-{row}"), row).expect("a row");
-                    }
-                });
-            }
-        });
-
-        let reader = open_reader(&place.file(CATALOG)).expect("a reader");
-        assert_eq!(captures(&reader, "w").len(), THREADS * 5);
-        let check = reader.query_row("PRAGMA integrity_check", [], |row| row.get(0));
-        assert_eq!(check, Ok("ok".to_owned()));
-    }
-}
-
 #[test]
 fn an_error_never_shows_an_absolute_path() {
     if geteuid().is_root() {
@@ -620,10 +614,11 @@ fn an_error_never_shows_an_absolute_path() {
             .open(MIGRATIONS)
             .expect_err("the file is not readable"),
     );
+    fs::remove_file(place.file(CATALOG)).expect("the file exists");
     set_mode(&place.root(), 0o500);
-    fs::write(place.0.path().join("file"), "").expect("a free name");
     check(
-        DataDirectory::open(&place.root().join("sub"), Arc::new(SystemDisk), 0)
+        place
+            .open(MIGRATIONS)
             .expect_err("the directory is not writable"),
     );
     set_mode(&place.root(), 0o700);

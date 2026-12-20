@@ -9,7 +9,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, ToSql, Transaction, TransactionBehavior};
 
 use super::error::EvidenceError;
-use super::files::{DataDirectory, WriteStep};
+use super::files::{PrivateFiles, WriteStep};
 use super::store::Access;
 
 #[cfg(test)]
@@ -41,30 +41,26 @@ const TRANSACTION_BYTES: u64 = 1024 * 1024;
 /// Never change a released step. Add a new one at the end.
 const MIGRATIONS: &[&str] = &[include_str!("catalog/001_captures.sql")];
 
-/// One open takes place at a time in this process.
-///
-/// Closing any descriptor of a file drops all locks that the process has on it. The descriptor that
-/// creates the catalog must therefore close before another thread can lock the catalog.
-static OPENING: Mutex<()> = Mutex::new(());
-
 /// The open database.
+///
+/// Fields drop from top to bottom, and the order matters. The writer closes first, while the lock
+/// of the directory still keeps another engine away.
 #[derive(Debug)]
 pub(super) struct Catalog {
-    /// The directory of the database.
-    files: DataDirectory,
     /// The only connection that writes. A catalog of a newer version has none.
     writer: Option<Mutex<Connection>>,
+    /// The directory of the database, with its lock.
+    files: PrivateFiles,
 }
 
 impl Catalog {
     /// Opens the catalog. Creates or migrates it if necessary.
-    pub(super) fn open(files: DataDirectory) -> Result<Self, EvidenceError> {
+    pub(super) fn open(files: PrivateFiles) -> Result<Self, EvidenceError> {
         Self::open_with(files, MIGRATIONS)
     }
 
     /// Opens the catalog with another list of migrations.
-    fn open_with(files: DataDirectory, migrations: &[&str]) -> Result<Self, EvidenceError> {
-        let _opening = OPENING.lock().expect("catalog open lock poisoned");
+    fn open_with(files: PrivateFiles, migrations: &[&str]) -> Result<Self, EvidenceError> {
         if !files.has_file(CATALOG)? {
             files.before_write(WriteStep::CreateCatalog, 0)?;
             files.create_file(CATALOG)?;
@@ -79,8 +75,8 @@ impl Catalog {
         let latest = migrations.len() as i64;
         if version > latest {
             return Ok(Self {
-                files,
                 writer: None,
+                files,
             });
         }
 
@@ -96,8 +92,8 @@ impl Catalog {
             migrate(&files, &mut connection, migrations)?;
         }
         Ok(Self {
-            files,
             writer: Some(Mutex::new(connection)),
+            files,
         })
     }
 
@@ -181,7 +177,7 @@ fn read_version(connection: &Connection) -> Result<i64, EvidenceError> {
 ///
 /// `bytes` is the space that `work` needs above [`TRANSACTION_BYTES`].
 fn transact<T>(
-    files: &DataDirectory,
+    files: &PrivateFiles,
     connection: &mut Connection,
     bytes: u64,
     work: impl FnOnce(&Transaction<'_>) -> Result<T, EvidenceError>,
@@ -195,7 +191,7 @@ fn transact<T>(
 
 /// Runs the missing migrations, each in its own transaction together with its version.
 fn migrate(
-    files: &DataDirectory,
+    files: &PrivateFiles,
     connection: &mut Connection,
     migrations: &[&str],
 ) -> Result<(), EvidenceError> {
@@ -217,7 +213,7 @@ fn migrate(
 
 /// Copies the catalog to `backups/catalog-v<version>.db` and checks the copy.
 fn back_up(
-    files: &DataDirectory,
+    files: &PrivateFiles,
     connection: &Connection,
     version: i64,
 ) -> Result<(), EvidenceError> {
@@ -233,7 +229,7 @@ fn back_up(
 
 /// Writes the temporary file of a backup, checks it and gives it its final name.
 fn write_backup(
-    files: &DataDirectory,
+    files: &PrivateFiles,
     connection: &Connection,
     version: i64,
 ) -> Result<(), EvidenceError> {

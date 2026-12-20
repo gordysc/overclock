@@ -7,8 +7,9 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{self, Path, PathBuf};
 use std::sync::Arc;
 
-use rustix::process::geteuid;
+use overclock_protocol::endpoint::effective_uid;
 
+use super::directory::DataDirectory;
 use super::error::EvidenceError;
 
 /// The data directory, relative to itself.
@@ -70,35 +71,39 @@ enum Kind {
     File,
 }
 
-/// The directory that holds all evidence. Only the current user can open its content.
+/// The files in the data directory. Only the current user can open them.
 ///
 /// All methods take paths relative to the directory.
 #[derive(Debug)]
-pub(super) struct DataDirectory {
-    /// The absolute path, without a slash at the end.
+pub(super) struct PrivateFiles {
+    /// The absolute path of the directory, without a slash at the end.
     root: PathBuf,
     /// The disk that holds the directory.
     disk: Arc<dyn Disk>,
     /// The free space in bytes that a write must leave.
     reserve_bytes: u64,
+    /// Keeps other engines away while the files are in use.
+    _data: DataDirectory,
 }
 
-impl DataDirectory {
-    /// Opens the directory, or creates it with its missing parents.
+impl PrivateFiles {
+    /// Checks that the directory is private. The lock of `data` does not check that.
     pub(super) fn open(
-        root: &Path,
+        data: DataDirectory,
         disk: Arc<dyn Disk>,
         reserve_bytes: u64,
     ) -> Result<Self, EvidenceError> {
-        let root = path::absolute(root).map_err(|error| EvidenceError::io(ROOT.as_ref(), error))?;
-        let directory = Self {
+        let root = path::absolute(data.path());
+        let root = root.map_err(|error| EvidenceError::io(ROOT.as_ref(), error))?;
+        let files = Self {
             // `components` removes a slash at the end, which would make `lstat` follow a link.
             root: root.components().collect(),
             disk,
             reserve_bytes,
+            _data: data,
         };
-        directory.ensure_directory(ROOT)?;
-        Ok(directory)
+        files.is_private(ROOT, Kind::Directory)?;
+        Ok(files)
     }
 
     /// Returns the absolute path of an entry.
@@ -114,11 +119,8 @@ impl DataDirectory {
     ///
     /// The disk must still have the reserve after the write.
     pub(super) fn before_write(&self, step: WriteStep, bytes: u64) -> Result<(), EvidenceError> {
-        // The data directory does not exist before the first write.
-        let mut ancestors = self.root.ancestors();
-        let existing = ancestors.find(|path| path.exists()).unwrap_or(&self.root);
         let available = self.disk.before(step);
-        let available = available.and_then(|()| self.disk.available(existing));
+        let available = available.and_then(|()| self.disk.available(&self.root));
         let available = available.map_err(|error| EvidenceError::io(ROOT.as_ref(), error))?;
         match available.checked_sub(bytes) {
             Some(left) if left >= self.reserve_bytes => Ok(()),
@@ -126,27 +128,17 @@ impl DataDirectory {
         }
     }
 
-    /// Makes sure that a private directory exists.
+    /// Makes sure that a private directory exists. Its parent must exist.
     pub(super) fn ensure_directory(&self, entry: &str) -> Result<(), EvidenceError> {
         if self.is_private(entry, Kind::Directory)? {
             return Ok(());
         }
         self.before_write(WriteStep::CreateDirectory, 0)?;
         let path = self.path(entry);
-        // `ancestors` starts with the path itself, so the missing parents come last.
-        let missing: Vec<&Path> = path.ancestors().take_while(|path| !path.exists()).collect();
-        for directory in missing.into_iter().rev() {
-            // `recursive` accepts a directory that another thread created in the meantime.
-            let created = DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(directory);
-            // Each new name must be on the disk, or a power loss can remove the whole store.
-            created
-                .and_then(|()| sync_parent(directory))
-                .map_err(|error| EvidenceError::io(entry.as_ref(), error))?;
-        }
-        self.is_private(entry, Kind::Directory).map(drop)
+        let created = DirBuilder::new().mode(0o700).create(&path);
+        created
+            .and_then(|()| sync_parent(&path))
+            .map_err(|error| EvidenceError::io(entry.as_ref(), error))
     }
 
     /// Returns whether a private file exists. A file that is not private gives an error.
@@ -201,7 +193,7 @@ impl DataDirectory {
             "it is not a directory"
         } else if kind == Kind::File && !metadata.is_file() {
             "it is not a regular file"
-        } else if metadata.uid() != geteuid().as_raw() {
+        } else if metadata.uid() != effective_uid() {
             "another user owns it"
         } else if metadata.mode() & 0o077 != 0 {
             "its permissions let other users open it"
