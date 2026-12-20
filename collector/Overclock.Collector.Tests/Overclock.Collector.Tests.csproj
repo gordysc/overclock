@@ -3,6 +3,10 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The tests read the source files, because a copy can keep a file that the contract deleted. -->
+    <AssemblyMetadata Include="Contracts" Value="$(MSBuildThisFileDirectory)../../contracts" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../Overclock.Collector/Overclock.Collector.csproj" />
   </ItemGroup>
