@@ -2,7 +2,7 @@
 
 use std::fmt;
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io;
+use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{self, Path, PathBuf};
 use std::sync::Arc;
@@ -11,6 +11,9 @@ use overclock_protocol::endpoint::effective_uid;
 
 use super::directory::DataDirectory;
 use super::error::EvidenceError;
+
+#[cfg(test)]
+mod tests;
 
 /// The data directory, relative to itself.
 const ROOT: &str = ".";
@@ -29,6 +32,27 @@ pub enum WriteStep {
     PublishBackup,
     /// Run a transaction on the catalog.
     Transaction,
+    /// Write a block, or give it its final name.
+    WriteBlock,
+    /// Write a manifest, or give it its final name.
+    WriteManifest,
+    /// Move the directory of a capture to the finished captures.
+    MoveCapture,
+    /// Add the result of a capture to the catalog.
+    CommitCapture,
+    /// Remove files that nobody needs.
+    RemoveFiles,
+}
+
+impl WriteStep {
+    /// Returns whether the step can use the reserve. The end of a capture can, because its size is
+    /// small and the evidence is lost without it.
+    const fn can_use_reserve(self) -> bool {
+        matches!(
+            self,
+            Self::WriteManifest | Self::MoveCapture | Self::CommitCapture | Self::RemoveFiles
+        )
+    }
 }
 
 /// The disk that holds the data directory. Tests replace it.
@@ -48,6 +72,15 @@ pub trait Disk: fmt::Debug + Send + Sync {
     fn before(&self, step: WriteStep) -> io::Result<()> {
         let _ = step;
         Ok(())
+    }
+
+    /// Waits until a file, or the names in a directory, are on the disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the operating system.
+    fn sync(&self, path: &Path) -> io::Result<()> {
+        File::open(path)?.sync_all()
     }
 }
 
@@ -117,13 +150,18 @@ impl PrivateFiles {
 
     /// Allows a write of `bytes`. Every write of the store calls this method first.
     ///
-    /// The disk must still have the reserve after the write.
+    /// The disk must still have the reserve after the write, except at the end of a capture.
     pub(super) fn before_write(&self, step: WriteStep, bytes: u64) -> Result<(), EvidenceError> {
         let available = self.disk.before(step);
         let available = available.and_then(|()| self.disk.available(&self.root));
         let available = available.map_err(|error| EvidenceError::io(ROOT.as_ref(), error))?;
+        let reserve = if step.can_use_reserve() {
+            0
+        } else {
+            self.reserve_bytes
+        };
         match available.checked_sub(bytes) {
-            Some(left) if left >= self.reserve_bytes => Ok(()),
+            Some(left) if left >= reserve => Ok(()),
             _ => Err(EvidenceError::LowDisk),
         }
     }
@@ -133,12 +171,24 @@ impl PrivateFiles {
         if self.is_private(entry, Kind::Directory)? {
             return Ok(());
         }
+        match self.create_directory(entry) {
+            // Another thread was faster.
+            Err(EvidenceError::AlreadyExists) => Ok(()),
+            result => result,
+        }
+    }
+
+    /// Creates a private directory that does not exist yet.
+    pub(super) fn create_directory(&self, entry: &str) -> Result<(), EvidenceError> {
         self.before_write(WriteStep::CreateDirectory, 0)?;
         let path = self.path(entry);
         let created = DirBuilder::new().mode(0o700).create(&path);
-        created
-            .and_then(|()| sync_parent(&path))
-            .map_err(|error| EvidenceError::io(entry.as_ref(), error))
+        match created.and_then(|()| self.sync_parent(&path)) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                Err(EvidenceError::AlreadyExists)
+            }
+            result => result.map_err(|error| EvidenceError::io(entry.as_ref(), error)),
+        }
     }
 
     /// Returns whether a private file exists. A file that is not private gives an error.
@@ -149,26 +199,78 @@ impl PrivateFiles {
     /// Creates an empty private file that does not exist yet.
     pub(super) fn create_file(&self, entry: &str) -> Result<(), EvidenceError> {
         let path = self.path(entry);
-        let mut options = OpenOptions::new();
-        let created = options.write(true).create_new(true).mode(0o600).open(&path);
-        created
-            .and_then(|_| sync_parent(&path))
+        new_file(&path)
+            .and_then(|_| self.sync_parent(&path))
             .map_err(|error| EvidenceError::io(entry.as_ref(), error))
+    }
+
+    /// Writes a private file so that its name never shows a part of the content.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the recording part of #9 uses it")
+    )]
+    pub(super) fn publish_file(
+        &self,
+        step: WriteStep,
+        entry: &str,
+        content: &[u8],
+    ) -> Result<(), EvidenceError> {
+        let temporary = format!("{entry}.tmp");
+        let result = self
+            .before_write(step, content.len() as u64)
+            .and_then(|()| {
+                self.write_file(&self.path(&temporary), content)
+                    .map_err(|error| EvidenceError::io(entry.as_ref(), error))
+            })
+            .and_then(|()| self.before_write(step, 0))
+            .and_then(|()| self.rename(&temporary, entry));
+        if result.is_err() {
+            // The first error is the useful one. The next start removes the file again.
+            let _ = self.remove_file(&temporary);
+        }
+        result
+    }
+
+    /// Writes a new file, waits for the disk and compares the result.
+    fn write_file(&self, path: &Path, content: &[u8]) -> io::Result<()> {
+        new_file(path)?.write_all(content)?;
+        self.disk.sync(path)?;
+        if fs::read(path)? == content {
+            Ok(())
+        } else {
+            Err(io::ErrorKind::InvalidData.into())
+        }
+    }
+
+    /// Reads a file. A file above `max_bytes` gives [`io::ErrorKind::InvalidData`].
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the reading part of #9 uses it")
+    )]
+    pub(super) fn read_file(&self, entry: &str, max_bytes: usize) -> io::Result<Vec<u8>> {
+        let mut content = Vec::new();
+        let file = File::open(self.path(entry))?;
+        file.take(max_bytes as u64 + 1).read_to_end(&mut content)?;
+        if content.len() > max_bytes {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(content)
     }
 
     /// Waits until the content of a file is on the disk.
     pub(super) fn sync_file(&self, entry: &str) -> Result<(), EvidenceError> {
-        let synced = File::open(self.path(entry)).and_then(|file| file.sync_all());
+        let synced = self.disk.sync(&self.path(entry));
         synced.map_err(|error| EvidenceError::io(entry.as_ref(), error))
     }
 
-    /// Gives a file another name in the same directory. It replaces a file that has the name.
+    /// Moves a file or a directory. It replaces a file or an empty directory that has the name.
     pub(super) fn rename(&self, from: &str, to: &str) -> Result<(), EvidenceError> {
-        let to_path = self.path(to);
-        let renamed = fs::rename(self.path(from), &to_path);
-        renamed
-            .and_then(|()| sync_parent(&to_path))
-            .map_err(|error| EvidenceError::io(to.as_ref(), error))
+        let (from, to_path) = (self.path(from), self.path(to));
+        let mut renamed = fs::rename(&from, &to_path).and_then(|()| self.sync_parent(&to_path));
+        if from.parent() != to_path.parent() {
+            renamed = renamed.and_then(|()| self.sync_parent(&from));
+        }
+        renamed.map_err(|error| EvidenceError::io(to.as_ref(), error))
     }
 
     /// Removes a file if it exists.
@@ -205,10 +307,16 @@ impl PrivateFiles {
             reason,
         })
     }
+
+    /// Waits until a new or changed name is on the disk. The directory of the name holds it.
+    fn sync_parent(&self, path: &Path) -> io::Result<()> {
+        path.parent()
+            .map_or(Ok(()), |parent| self.disk.sync(parent))
+    }
 }
 
-/// Waits until a new or changed name is on the disk. The directory of the name holds it.
-fn sync_parent(path: &Path) -> io::Result<()> {
-    path.parent()
-        .map_or(Ok(()), |parent| File::open(parent)?.sync_all())
+/// Creates an empty private file that does not exist yet.
+fn new_file(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true).mode(0o600).open(path)
 }

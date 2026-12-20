@@ -37,12 +37,45 @@ pub enum EvidenceError {
     /// A newer version of Overclock wrote the catalog, so this version must not change it.
     #[error("the catalog is read-only because a newer version of Overclock wrote it")]
     ReadOnly,
+    /// The workspace already has a capture with this ID.
+    #[error("the capture exists already")]
+    AlreadyExists,
+    /// A message or a request breaks a rule, so the store did not save it.
+    #[error("the evidence is not valid: {0}")]
+    Invalid(&'static str),
     /// The copy of the catalog is not equal to the catalog. The store did not migrate it.
     #[error("the backup of the catalog is not usable")]
     InvalidBackup,
     /// SQLite failed. The number is its extended result code.
     #[error("SQLite failed with code {0}: {text}", text = ffi::code_to_str(*.0))]
     Database(i32),
+}
+
+/// The reason that a saved file is not usable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Damage {
+    /// The file does not exist.
+    #[error("the file is missing")]
+    Missing,
+    /// The content is not what the store saved.
+    #[error("the content is not correct")]
+    Corrupt,
+    /// A newer version of Overclock wrote the file in a format that this version cannot read.
+    #[error("the format is unknown")]
+    UnsupportedFormat,
+    /// The operating system could not read the file. The content can still be correct.
+    #[error("the file is not readable: {0}")]
+    Unreadable(io::ErrorKind),
+}
+
+impl From<io::Error> for Damage {
+    fn from(error: io::Error) -> Self {
+        match error.kind() {
+            io::ErrorKind::NotFound => Self::Missing,
+            io::ErrorKind::InvalidData => Self::Corrupt,
+            kind => Self::Unreadable(kind),
+        }
+    }
 }
 
 impl EvidenceError {
