@@ -1,0 +1,17 @@
+[
+  {"name": "an empty stream", "stream": [], "frames": [], "end": "clean", "unread": 0},
+  {"name": "one frame", "stream": [{"hex": "020000007b7d"}], "frames": [{"hex": "7b7d"}], "end": "clean", "unread": 0},
+  {"name": "the smallest payload", "stream": [{"hex": "0100000030"}], "frames": [{"hex": "30"}], "end": "clean", "unread": 0},
+  {"name": "a payload of 258 bytes shows the byte order", "stream": [{"hex": "02010000"}, {"hex": "20", "count": 258}], "frames": [{"hex": "20", "count": 258}], "end": "clean", "unread": 0},
+  {"name": "a frame does not interpret its payload", "stream": [{"hex": "03000000ff000a"}], "frames": [{"hex": "ff000a"}], "end": "clean", "unread": 0},
+  {"name": "two frames back to back", "stream": [{"hex": "020000007b7d"}, {"hex": "040000005b312c5d"}], "frames": [{"hex": "7b7d"}, {"hex": "5b312c5d"}], "end": "clean", "unread": 0},
+  {"name": "the largest payload", "stream": [{"hex": "00001000"}, {"hex": "20", "count": 1048576}], "frames": [{"hex": "20", "count": 1048576}], "end": "clean", "unread": 0},
+  {"name": "zero length", "stream": [{"hex": "000000007b7d"}], "frames": [], "end": "empty", "unread": 2},
+  {"name": "zero length after a frame", "stream": [{"hex": "020000007b7d"}, {"hex": "00000000"}], "frames": [{"hex": "7b7d"}], "end": "empty", "unread": 0},
+  {"name": "one byte over the limit", "stream": [{"hex": "01001000"}, {"hex": "20", "count": 16}], "frames": [], "end": "too_large", "unread": 16},
+  {"name": "the largest possible length", "stream": [{"hex": "ffffffff"}, {"hex": "20", "count": 16}], "frames": [], "end": "too_large", "unread": 16},
+  {"name": "a truncated header", "stream": [{"hex": "0200"}], "frames": [], "end": "truncated", "unread": 0},
+  {"name": "a header without its payload", "stream": [{"hex": "02000000"}], "frames": [], "end": "truncated", "unread": 0},
+  {"name": "a truncated payload", "stream": [{"hex": "020000007b"}], "frames": [], "end": "truncated", "unread": 0},
+  {"name": "a truncated header after a frame", "stream": [{"hex": "020000007b7d"}, {"hex": "020000"}], "frames": [{"hex": "7b7d"}], "end": "truncated", "unread": 0}
+]
