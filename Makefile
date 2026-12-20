@@ -55,6 +55,8 @@ $(DESKTOP_MODULES) $(DOCS_MODULES): %/node_modules/.make-install: %/package.json
 	pnpm --dir $* install --frozen-lockfile
 	@touch $@
 
+$(DESKTOP_MODULES): $(DESKTOP)/pnpm-workspace.yaml
+
 # ==================================================================================== #
 # DEV
 # ==================================================================================== #
@@ -154,8 +156,7 @@ docs/preview: check/docs
 check/quick: $(DESKTOP_MODULES)
 	cargo fmt --all --check
 	cargo clippy --locked --all-targets -- -D warnings
-	pnpm --dir $(DESKTOP) lint
-	pnpm --dir $(DESKTOP) typecheck
+	pnpm --dir $(DESKTOP) check
 
 ## check/all: run every check that CI runs, one target for each job
 .PHONY: check/all
@@ -174,11 +175,10 @@ check/rust:
 check/deps:
 	cargo deny --workspace --locked check
 
-## check/frontend: lint, type-check and test the frontend
+## check/frontend: check the format, lints and types of the frontend, and test it
 .PHONY: check/frontend
 check/frontend: $(DESKTOP_MODULES)
-	pnpm --dir $(DESKTOP) lint
-	pnpm --dir $(DESKTOP) typecheck
+	pnpm --dir $(DESKTOP) check
 	pnpm --dir $(DESKTOP) test
 
 ## check/collector: build and test the collector
@@ -199,8 +199,9 @@ check/desktop: $(DESKTOP_MODULES)
 	cargo test --locked -p overclock-desktop
 	pnpm --dir $(DESKTOP) tauri build --debug --no-bundle -- --locked
 
-## check/fix: format the Rust code and apply clippy's suggestions
+## check/fix: format the Rust and frontend code, and apply the lint fixes
 .PHONY: check/fix
-check/fix:
+check/fix: $(DESKTOP_MODULES)
 	cargo clippy --locked --workspace --all-targets --fix --allow-dirty --allow-staged
 	cargo fmt --all
+	pnpm --dir $(DESKTOP) check --fix
