@@ -1,9 +1,5 @@
 //! Sanitized evidence storage, time range queries and retention.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the recording part of #9 uses it")
-)]
 mod block;
 mod catalog;
 mod clock;
@@ -11,7 +7,9 @@ mod directory;
 mod error;
 mod files;
 mod live;
+mod manifest;
 mod range;
+mod recording;
 mod store;
 
 pub use block::{BlockEntry, BlockHeader, BlockKind};
@@ -22,5 +20,7 @@ pub use files::{Disk, SystemDisk, WriteStep};
 pub use live::{
     LiveEntry, LiveLimits, LivePayload, LiveQuery, LiveRevision, LiveRing, LiveSnapshot, StreamKey,
 };
+pub use manifest::{CaptureState, Manifest, ManifestMember, MemberEnd};
 pub use range::{InvalidTimeRangeError, TimeRange};
+pub use recording::{Appended, CaptureStart, Recording};
 pub use store::{Access, EvidenceStore, StoreOptions};

@@ -34,12 +34,12 @@ const DIRECTORIES: [&str; 4] = ["backups", "staging", "captures", "quarantine"];
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The space that a transaction can need for new pages, also in the write-ahead log.
-const TRANSACTION_BYTES: u64 = 1024 * 1024;
+pub(super) const TRANSACTION_BYTES: u64 = 1024 * 1024;
 
 /// The steps from an empty database to the current schema. Step `n` gives version `n + 1`.
 ///
 /// Never change a released step. Add a new one at the end.
-const MIGRATIONS: &[&str] = &[include_str!("catalog/001_captures.sql")];
+pub(super) const MIGRATIONS: &[&str] = &[include_str!("catalog/001_captures.sql")];
 
 /// The open database.
 ///
@@ -97,6 +97,11 @@ impl Catalog {
         })
     }
 
+    /// Returns the directory of the catalog and the captures.
+    pub(super) fn files(&self) -> &PrivateFiles {
+        &self.files
+    }
+
     /// Returns whether the catalog accepts writes.
     pub(super) fn access(&self) -> Access {
         if self.writer.is_some() {
@@ -107,18 +112,21 @@ impl Catalog {
     }
 
     /// Runs `work` in one transaction. An error undoes all of it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "recordings of #9 use it"))]
     pub(super) fn write<T>(
         &self,
+        step: WriteStep,
         work: impl FnOnce(&Transaction<'_>) -> Result<T, EvidenceError>,
     ) -> Result<T, EvidenceError> {
         let writer = self.writer.as_ref().ok_or(EvidenceError::ReadOnly)?;
         let mut connection = writer.lock().expect("catalog writer lock poisoned");
-        transact(&self.files, &mut connection, 0, work)
+        transact(&self.files, &mut connection, (step, 0), work)
     }
 
     /// Opens a connection that can only read. It never waits for the writer.
-    #[cfg_attr(not(test), expect(dead_code, reason = "recordings of #9 use it"))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the reading part of #9 uses it")
+    )]
     pub(super) fn reader(&self) -> Result<Connection, EvidenceError> {
         open_reader(&self.files.path(CATALOG))
     }
@@ -179,10 +187,10 @@ fn read_version(connection: &Connection) -> Result<i64, EvidenceError> {
 fn transact<T>(
     files: &PrivateFiles,
     connection: &mut Connection,
-    bytes: u64,
+    (step, bytes): (WriteStep, u64),
     work: impl FnOnce(&Transaction<'_>) -> Result<T, EvidenceError>,
 ) -> Result<T, EvidenceError> {
-    files.before_write(WriteStep::Transaction, bytes + TRANSACTION_BYTES)?;
+    files.before_write(step, bytes + TRANSACTION_BYTES)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let result = work(&transaction)?;
     transaction.commit()?;
@@ -198,15 +206,20 @@ fn migrate(
     // A migration can write each page again, first to the write-ahead log and then to the database.
     let bytes = 2 * database_bytes(connection)?;
     for (version, sql) in (0..).zip(migrations) {
-        transact(files, connection, bytes, |transaction| {
-            // The version comes from the transaction, so a step never runs two times.
-            if read_version(transaction)? == version {
-                transaction.execute_batch(sql)?;
-                transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
-                transaction.pragma_update(None, "user_version", version + 1)?;
-            }
-            Ok(())
-        })?;
+        transact(
+            files,
+            connection,
+            (WriteStep::Transaction, bytes),
+            |transaction| {
+                // The version comes from the transaction, so a step never runs two times.
+                if read_version(transaction)? == version {
+                    transaction.execute_batch(sql)?;
+                    transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
+                    transaction.pragma_update(None, "user_version", version + 1)?;
+                }
+                Ok(())
+            },
+        )?;
     }
     Ok(())
 }

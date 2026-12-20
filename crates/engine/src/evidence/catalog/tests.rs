@@ -154,6 +154,11 @@ impl Place {
         self.open_on(FakeDisk::new(u64::MAX, None), migrations)
     }
 
+    /// Opens a connection that can only read. The place can also have an open catalog.
+    pub fn reader(&self) -> Connection {
+        open_reader(&self.file(CATALOG)).expect("a catalog")
+    }
+
     /// Creates the data directory with a catalog file that is not from the store.
     fn plant(&self, catalog: &[u8]) {
         drop(self.open(&[]).expect("an empty catalog"));
@@ -168,7 +173,7 @@ fn insert(
     capture: &str,
     time: i64,
 ) -> Result<(), EvidenceError> {
-    catalog.write(|transaction| {
+    catalog.write(WriteStep::Transaction, |transaction| {
         transaction.execute(
             "INSERT INTO capture (workspace_id, capture_id, state, preset, duration_limit_ns,
                 requested_utc_ns, engine_version, worker_major, worker_minor)
@@ -328,7 +333,7 @@ fn a_write_leaves_the_reserve() {
 
     // SQLite can also find that the disk is full. Here it is not allowed to add a page.
     let catalog = place.open(MIGRATIONS).expect("a current catalog");
-    let full = catalog.write(|transaction| {
+    let full = catalog.write(WriteStep::Transaction, |transaction| {
         transaction.pragma_update(None, "max_page_count", 1)?;
         Ok(transaction.execute("CREATE TABLE big AS SELECT zeroblob(100000)", [])?)
     });
@@ -564,7 +569,7 @@ fn a_reader_sees_only_complete_transactions() {
         manifest_sha256 FROM capture";
     insert(&catalog, "w", "first", 0).expect("a valid row");
 
-    let failed: Result<(), _> = catalog.write(|transaction| {
+    let failed: Result<(), _> = catalog.write(WriteStep::Transaction, |transaction| {
         transaction.execute(copy, [])?;
         Err(EvidenceError::LowDisk)
     });
@@ -575,7 +580,7 @@ fn a_reader_sees_only_complete_transactions() {
         "an error undoes the transaction"
     );
 
-    let during = catalog.write(|transaction| {
+    let during = catalog.write(WriteStep::Transaction, |transaction| {
         transaction.execute(copy, [])?;
         Ok(count(&catalog.reader()?))
     });
@@ -587,7 +592,7 @@ fn a_reader_sees_only_complete_transactions() {
 fn the_writer_is_durable_and_checks_references() {
     let place = Place::new();
     let catalog = place.open(MIGRATIONS).expect("a new catalog");
-    let settings = catalog.write(|transaction| {
+    let settings = catalog.write(WriteStep::Transaction, |transaction| {
         let sql = "SELECT journal_mode, synchronous, foreign_keys, trusted_schema
             FROM pragma_journal_mode, pragma_synchronous, pragma_foreign_keys,
                 pragma_trusted_schema";
@@ -598,7 +603,7 @@ fn the_writer_is_durable_and_checks_references() {
     let expected: (String, i64, i64, i64) = ("wal".to_owned(), 2, 1, 0);
     assert_eq!(settings.expect("the settings"), expected);
 
-    let orphan = catalog.write(|transaction| {
+    let orphan = catalog.write(WriteStep::Transaction, |transaction| {
         let sql =
             "INSERT INTO member VALUES ('w', 'none', 0, 't', 1, '11.0.0', 0, 0, 0, NULL, NULL)";
         Ok(transaction.execute(sql, [])?)
@@ -608,7 +613,9 @@ fn the_writer_is_durable_and_checks_references() {
         "{orphan:?}"
     );
     let without_manifest = insert(&catalog, "w", "c", 0).and_then(|()| {
-        catalog.write(|it| Ok(it.execute("UPDATE capture SET state = 'ready'", [])?))
+        catalog.write(WriteStep::Transaction, |it| {
+            Ok(it.execute("UPDATE capture SET state = 'ready'", [])?)
+        })
     });
     assert!(without_manifest.is_err(), "{without_manifest:?}");
 }
