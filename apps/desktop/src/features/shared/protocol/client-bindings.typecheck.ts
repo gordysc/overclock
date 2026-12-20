@@ -12,7 +12,12 @@ import deltaUpdate from "../../../../../../contracts/client/updates/delta.json";
 import gapUpdate from "../../../../../../contracts/client/updates/gap.json";
 import snapshotUpdate from "../../../../../../contracts/client/updates/snapshot.json";
 
-import type { RequestEnvelope, ResponseEnvelope, UpdateEnvelope } from "./client-bindings";
+import type {
+  RequestEnvelope,
+  RequestError,
+  ResponseEnvelope,
+  UpdateEnvelope,
+} from "./client-bindings";
 
 /**
  * The type `T` with `string` in place of each literal and each ID. TypeScript gives every text in an
@@ -27,18 +32,35 @@ type AsImported<T> = T extends string
 /** The payload of the update fixtures. */
 type Rows = { rows: string[] };
 
-export const requests: AsImported<RequestEnvelope>[] = [helloRequest, cancelRequest];
+/** A response with an error. */
+type ErrorResponse = AsImported<ResponseEnvelope & { error: RequestError }>;
 
-export const responses: AsImported<ResponseEnvelope>[] = [
-  helloResponse,
-  cancelResponse,
+/** An update with the payload of the update fixtures. */
+type RowsUpdate = UpdateEnvelope<Rows, Rows>;
+
+// Each type below names one variant. Without the name, a variant that has only a `type` field, such
+// as `gap`, accepts every message, because `AsImported` makes its `type` a `string`.
+// Each constant is a tuple. In an array, TypeScript gives similar messages one common type and does
+// not check an optional field that only some of them have.
+
+export const requests: [
+  AsImported<RequestEnvelope & { operation: { type: "hello" } }>,
+  AsImported<RequestEnvelope & { operation: { type: "cancel" } }>,
+] = [helloRequest, cancelRequest];
+
+export const results: [
+  AsImported<ResponseEnvelope & { result: { type: "hello" } }>,
+  AsImported<ResponseEnvelope & { result: { type: "cancel" } }>,
+] = [helloResponse, cancelResponse];
+
+export const errors: [ErrorResponse, ErrorResponse, ErrorResponse] = [
   errorResponse,
   retryResponse,
   unknownCodeResponse,
 ];
 
-export const updates: AsImported<UpdateEnvelope<Rows, Rows>>[] = [
-  snapshotUpdate,
-  deltaUpdate,
-  gapUpdate,
-];
+export const updates: [
+  AsImported<RowsUpdate & { update: { type: "snapshot" } }>,
+  AsImported<RowsUpdate & { update: { type: "delta" } }>,
+  AsImported<RowsUpdate & { update: { type: "gap" } }>,
+] = [snapshotUpdate, deltaUpdate, gapUpdate];
