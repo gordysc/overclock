@@ -20,7 +20,7 @@ overclock-protocol.workspace = true
 rusqlite.workspace = true
 # `fs` reads the free space.
 rustix = { workspace = true, features = ["fs"] }
-# The manifest and the content of the blocks are JSON.
+# The manifest and the content of the blocks are JSON, and so is the state of a topic.
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

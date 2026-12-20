@@ -24,6 +24,7 @@ use tokio::task::JoinHandle;
 use super::*;
 
 mod requests;
+mod topics;
 
 /// Returns the directories of an engine below a temporary directory.
 ///
@@ -42,7 +43,13 @@ fn seconds_since(start: Instant) -> f32 {
 
 /// Starts an engine with the test grants for the current user.
 async fn start_engine(directories: &Directories) -> Result<Daemon, StartError> {
-    Daemon::start(directories, Box::new(TestGrants), effective_uid()).await
+    Daemon::start(
+        directories,
+        Box::new(TestGrants),
+        Topics::default(),
+        effective_uid(),
+    )
+    .await
 }
 
 /// Has the grants `grant_a` and `grant_b`.
@@ -78,10 +85,15 @@ struct Running {
 }
 
 impl Running {
-    /// Starts an engine that accepts processes of the user `owner`.
+    /// Starts an engine without topics that accepts processes of the user `owner`.
     async fn new(owner: u32) -> Self {
+        Self::with_topics(Topics::default(), owner).await
+    }
+
+    /// Starts an engine with these topics.
+    async fn with_topics(topics: Topics, owner: u32) -> Self {
         let (root, directories) = directories();
-        let daemon = Daemon::start(&directories, Box::new(TestGrants), owner)
+        let daemon = Daemon::start(&directories, Box::new(TestGrants), topics, owner)
             .await
             .unwrap();
         let (stop, stopped) = oneshot::channel::<()>();

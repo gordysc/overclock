@@ -17,6 +17,7 @@ use tokio::time::timeout;
 use super::access::{Caller, Credentials};
 use super::activity::{Activity, ActivityGuard};
 use super::jobs::Jobs;
+use super::registry::Topics;
 use super::requests::error;
 use super::session;
 
@@ -35,6 +36,8 @@ pub(super) struct Context {
     pub(super) activity: Activity,
     /// The work that outlives a client.
     pub(super) jobs: Jobs,
+    /// The state that clients can watch.
+    pub(super) topics: Topics,
 }
 
 /// The reason to end a connection.
