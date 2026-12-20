@@ -233,10 +233,23 @@ fn a_write_leaves_the_reserve() {
             .expect("exactly the reserve"),
     );
 
-    // The migration of a database of this size needs the same space again.
-    drop(place.open(MIGRATIONS).expect("a new catalog"));
-    let size = database_bytes(&open_reader(&place.file(CATALOG)).expect("a database"));
-    let needed = RESERVE + size.expect("a size");
+    // A migration can write each page two times. An empty database already has one page.
+    let needed = |place: &Place| {
+        let database = open_reader(&place.file(CATALOG)).expect("a database");
+        RESERVE + TRANSACTION_BYTES + 2 * database_bytes(&database).expect("a size")
+    };
+    let first = needed(&place);
+    let low = place.open_on(FakeDisk::new(first - 1, None), MIGRATIONS);
+    assert!(matches!(low, Err(EvidenceError::LowDisk)), "{low:?}");
+    let new = place.open_on(FakeDisk::new(first, None), MIGRATIONS);
+    // The first migration really fits in the space that it asks for.
+    let new = new.expect("exactly the necessary space");
+    let files = [CATALOG, SIDE_FILES[0], SIDE_FILES[1]];
+    let sizes = files.map(|file| fs::metadata(place.file(file)).expect("a file").len());
+    assert!(sizes.iter().sum::<u64>() <= TRANSACTION_BYTES, "{sizes:?}");
+    drop(new);
+
+    let needed = needed(&place);
     let low = place.open_on(FakeDisk::new(needed - 1, None), THREE_VERSIONS);
     assert!(matches!(low, Err(EvidenceError::LowDisk)), "{low:?}");
     assert_eq!(version_of(&place.file(CATALOG)), 1);

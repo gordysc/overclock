@@ -33,6 +33,9 @@ const DIRECTORIES: [&str; 4] = ["backups", "staging", "captures", "quarantine"];
 /// The time that a connection waits for a lock of another one.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The space that a transaction can need for new pages, also in the write-ahead log.
+const TRANSACTION_BYTES: u64 = 1024 * 1024;
+
 /// The steps from an empty database to the current schema. Step `n` gives version `n + 1`.
 ///
 /// Never change a released step. Add a new one at the end.
@@ -175,13 +178,15 @@ fn read_version(connection: &Connection) -> Result<i64, EvidenceError> {
 }
 
 /// Runs `work` in one transaction after the check of the free space.
+///
+/// `bytes` is the space that `work` needs above [`TRANSACTION_BYTES`].
 fn transact<T>(
     files: &DataDirectory,
     connection: &mut Connection,
     bytes: u64,
     work: impl FnOnce(&Transaction<'_>) -> Result<T, EvidenceError>,
 ) -> Result<T, EvidenceError> {
-    files.before_write(WriteStep::Transaction, bytes)?;
+    files.before_write(WriteStep::Transaction, bytes + TRANSACTION_BYTES)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let result = work(&transaction)?;
     transaction.commit()?;
@@ -194,8 +199,8 @@ fn migrate(
     connection: &mut Connection,
     migrations: &[&str],
 ) -> Result<(), EvidenceError> {
-    // A migration can write each page again.
-    let bytes = database_bytes(connection)?;
+    // A migration can write each page again, first to the write-ahead log and then to the database.
+    let bytes = 2 * database_bytes(connection)?;
     for (version, sql) in (0..).zip(migrations) {
         transact(files, connection, bytes, |transaction| {
             // The version comes from the transaction, so a step never runs two times.

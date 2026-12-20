@@ -133,11 +133,20 @@ impl DataDirectory {
         }
         self.before_write(WriteStep::CreateDirectory, 0)?;
         let path = self.path(entry);
-        let mut builder = DirBuilder::new();
-        let created = builder.recursive(true).mode(0o700).create(&path);
-        created
-            .and_then(|()| sync_parent(&path))
-            .map_err(|error| EvidenceError::io(entry.as_ref(), error))
+        // `ancestors` starts with the path itself, so the missing parents come last.
+        let missing: Vec<&Path> = path.ancestors().take_while(|path| !path.exists()).collect();
+        for directory in missing.into_iter().rev() {
+            // `recursive` accepts a directory that another thread created in the meantime.
+            let created = DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(directory);
+            // Each new name must be on the disk, or a power loss can remove the whole store.
+            created
+                .and_then(|()| sync_parent(directory))
+                .map_err(|error| EvidenceError::io(entry.as_ref(), error))?;
+        }
+        self.is_private(entry, Kind::Directory).map(drop)
     }
 
     /// Returns whether a private file exists. A file that is not private gives an error.
