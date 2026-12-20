@@ -15,8 +15,10 @@ serde_json.workspace = true
 # Implements the equality of `Secret`.
 subtle.workspace = true
 thiserror.workspace = true
-# `io-util` gives the byte stream traits only, without a runtime.
-tokio = { workspace = true, features = ["io-util"] }
+# `io-util` gives the byte streams of the frames. The client of the engine needs the others: `net` for
+# the Unix socket, `rt` for its task, `sync` for the queues, `time` for the limits and `macros` for
+# `select!`.
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 # Cargo builds these for the tests only.
 [dev-dependencies]
@@ -28,7 +30,8 @@ specta = { version = "=2.0.0-rc.29", features = ["derive"] }
 specta-serde = "=0.0.16"
 specta-typescript = "=0.0.16"
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt"] }
+# `test-util` can pause the clock, so that a test of a limit takes no time.
+tokio = { workspace = true, features = ["test-util"] }
 
 # Inherit the lint levels from the root Cargo.toml.
 [lints]

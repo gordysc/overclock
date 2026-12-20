@@ -53,7 +53,7 @@ The engine uses these directories. It creates an absent one with mode 0700, and 
 
 | Directory | Path | Content |
 | --- | --- | --- |
-| Runtime | `$XDG_RUNTIME_DIR/overclock`, or `/run/user/<uid>/overclock` | The socket, the engine lock and the management secret. Each run writes a new secret. |
+| Runtime | `$XDG_RUNTIME_DIR/overclock`, or `/run/user/<uid>/overclock` | The socket, the two locks, the management secret and `engine.log`. Each run writes a new secret. |
 | Data | `$XDG_DATA_HOME/overclock`, or `~/.local/share/overclock` | The writer lock. |
 
 To keep a development engine apart from your own, give both directories as absolute paths. Use a short runtime path, because Linux limits the path of a socket to 107 bytes.
@@ -113,6 +113,29 @@ cargo test --locked -p overclock-protocol --lib -- --ignored regenerate_bindings
 ```
 
 `cargo test --locked` fails when the committed file is not current. [Specta](https://github.com/specta-rs/specta) generates the file. `pnpm --dir apps/desktop check` makes sure that the types accept the messages in [`contracts/client`](../contracts/client/README.md). Import each new golden message in `client-bindings.typecheck.ts`.
+
+## Connect to the engine
+
+Every client uses `Client` in `crates/protocol/src/ipc.rs`. It connects to the engine of the user, and starts one if none runs:
+
+```rust
+let directories = Directories::from_environment()?;
+let limit = Duration::from_secs(15);
+let client =
+    Client::connect_or_launch(&directories, &program, &Credential::Management, limit).await?;
+
+let result = client.request(operation, timeout).await?;
+let mut updates = client.subscribe::<State, Changes>(topic, timeout).await?;
+while let Some(update) = updates.next().await? {
+    // `Update::Gap` is the last one. Subscribe again after it.
+}
+```
+
+- `program` is the absolute path of the `overclock` executable. Many processes can start at the same time, and all of them reach one engine. The engine stays when its client exits.
+- An engine that a client starts writes its log to `engine.log` in the runtime directory. If it cannot start, the error has the end of this log.
+- Clones of a `Client` share one connection, and many requests can wait at the same time. If you drop the future of a request, the client cancels the request. If you drop a `Subscription`, the updates stop.
+- A subscription that is too slow gets a gap. It never delays a different one.
+- After `ClientError::Closed`, connect again. If `Client::engine` then has a new value, the engine restarted and all live state is new.
 
 ## Add an operation
 

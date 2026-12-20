@@ -65,7 +65,7 @@ A secret is 32 random bytes, written as 64 characters from `0-9` and `a-f`. Neve
 
 There are two kinds of credential:
 
-- The management credential, for the desktop and the CLI of the local user. The client sends no `grant_id`.
+- The management credential, for the desktop and the CLI of the local user. The client sends no `grant_id`. Each run of the engine writes a new secret to `management.secret` in its runtime directory, before it listens. Read the file again after each connect.
 - The credential of one grant, for an agent. The client sends the `grant_id`.
 
 The client does not state a role. The engine derives the access from the credential that the secret matches, and that access stays the same for the connection.
