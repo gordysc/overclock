@@ -6,6 +6,33 @@ A local profiler for running .NET and Aspire applications. Find a slow request, 
 
 **Status** — Architecture proposal. No application or MCP server ships yet.
 
+## How it will work
+
+Select a running .NET process or an Aspire AppHost. Use the request waterfall to locate a slow service when spans are available. Record a short managed profile during a reproduction, then explore the flame graph, GC pauses and thread pool activity. Compare the same workload after a change.
+
+Inspired by [OpenIDEA](https://github.com/l0ng-ai/openidea), Overclock pairs a Tauri and React desktop with a headless Rust engine. A .NET worker collects EventPipe data. The desktop, CLI and local MCP clients query the same saved evidence.
+
+For example, an agent with read access could investigate this request.
+
+> Find slow checkouts in the last capture. Compare database client time on fast and slow requests, cite the relevant spans and tell me what to measure next.
+
+Recording through MCP requires a separate grant. Managed thread samples include waiting threads, so Overclock reports process CPU separately.
+
+## Design
+
 - [Architecture and delivery plan](docs/architecture.md) covers the desktop, headless engine, process model, storage, and release gates.
 - [Collection and diagnosis](docs/diagnostics.md) describes attachment, Aspire integration, measurements, and evidence quality.
 - [MCP contract](docs/mcp.md) defines agent permissions, tools, example results, and failure handling.
+
+## Implementation roadmap
+
+Start with [#1, the build and CI setup](https://github.com/gordysc/overclock/issues/1). Each issue links to its design section and lists acceptance criteria. Follow GitHub's **Blocked by** links for prerequisites.
+
+| Milestone | Outcome | Verification |
+| --- | --- | --- |
+| [1 · Standalone .NET profiler](https://github.com/gordysc/overclock/milestone/1) | Attach, watch, record and reopen a profile across desktop, CLI and read-only MCP. | [Standalone workflow](https://github.com/gordysc/overclock/issues/17) |
+| [2 · Aspire investigations](https://github.com/gordysc/overclock/milestone/2) | Follow a slow request across services and verify the target process. | [Multi-AppHost tests](https://github.com/gordysc/overclock/issues/25) |
+| [3 · Diagnosis and agent recording](https://github.com/gordysc/overclock/milestone/3) | Explain findings, compare captures and authorize bounded agent recordings. | [Diagnosis and isolation tests](https://github.com/gordysc/overclock/issues/35) |
+| [4 · Linux distribution](https://github.com/gordysc/overclock/milestone/4) | Measure overhead and ship a self-contained collector with the Linux x64 application. | [Release checklist](https://github.com/gordysc/overclock/issues/40) |
+
+The [optional backlog](https://github.com/gordysc/overclock/labels/later) tracks Windows, macOS, container attachment, standalone OTLP ingestion and OS-backed CPU profiling.
