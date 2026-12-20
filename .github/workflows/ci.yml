@@ -14,12 +14,17 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Ephemeral containers discard target/ after each job, so incremental dep-graphs and full
+  # DWARF debuginfo only add compile, link and cache-transfer overhead.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   DOTNET_NOLOGO: "1"
 
 jobs:
-  headless:
-    name: Rust headless
+  changes:
+    name: Detect changes
+    if: github.event_name == 'pull_request'
     # Only master pushes and the owner's same-repository PRs use the local pool.
     runs-on: &linux >-
       ${{ vars.OVERCLOCK_RUNNERS == 'true' &&
@@ -28,6 +33,130 @@ jobs:
             github.event.pull_request.user.login == github.repository_owner &&
             github.event.pull_request.head.repo.full_name == github.repository)) &&
           'overclock-linux' || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      headless: ${{ steps.filter.outputs.headless }}
+      dependencies: ${{ steps.filter.outputs.dependencies }}
+      desktop: ${{ steps.filter.outputs.desktop }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      frontend_lockfile: ${{ steps.filter.outputs.frontend_lockfile }}
+      collector: ${{ steps.filter.outputs.collector }}
+    steps:
+      - id: filter
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const setAll = (value) => {
+              for (const key of [
+                'headless',
+                'dependencies',
+                'desktop',
+                'frontend',
+                'frontend_lockfile',
+                'collector',
+              ]) {
+                core.setOutput(key, value);
+              }
+            };
+
+            try {
+              const pr = context.payload.pull_request;
+              if (!pr || pr.changed_files > 300) {
+                core.info('Running all CI jobs (missing PR payload or >300 changed files).');
+                setAll('true');
+                return;
+              }
+
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: pr.number,
+                per_page: 100,
+              });
+
+              const paths = files.flatMap((file) =>
+                file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
+              );
+
+              const any = (patterns) => paths.some((p) => patterns.some((re) => re.test(p)));
+              const ciChanged = any([/^\.github\/workflows\/ci\.yml$/]);
+
+              // Keep these aligned with cross-boundary checks:
+              // - Rust headless runs `cargo fmt --all` (covering src-tauri) and checks committed TS bindings.
+              // - Frontend typechecks against contracts/client.
+              // - Collector tests read contracts/frames and contracts/worker.
+              const results = {
+                headless:
+                  ciChanged ||
+                  any([
+                    /^crates\//,
+                    /^contracts\//,
+                    /^scripts\/check-headless\.sh$/,
+                    /^apps\/desktop\/src-tauri\//,
+                    /^apps\/desktop\/src\/features\/shared\/protocol\/client-bindings\.ts$/,
+                    /^Cargo\.(toml|lock)$/,
+                    /^rust-toolchain\.toml$/,
+                    /^\.?rustfmt\.toml$/,
+                    /^\.cargo\//,
+                  ]),
+                dependencies:
+                  ciChanged ||
+                  any([
+                    /(^|\/)Cargo\.toml$/,
+                    /^Cargo\.lock$/,
+                    /^deny\.toml$/,
+                    /^rust-toolchain\.toml$/,
+                    /^\.cargo\//,
+                  ]),
+                desktop:
+                  ciChanged ||
+                  any([
+                    /^apps\/desktop\//,
+                    /^crates\/protocol\//,
+                    /^Cargo\.(toml|lock)$/,
+                    /^rust-toolchain\.toml$/,
+                    /^\.cargo\//,
+                    /^\.node-version$/,
+                  ]),
+                frontend:
+                  ciChanged ||
+                  paths.some(
+                    (p) =>
+                      (p.startsWith('apps/desktop/') && !p.startsWith('apps/desktop/src-tauri/')) ||
+                      p.startsWith('contracts/client/') ||
+                      p === '.node-version',
+                  ),
+                frontend_lockfile:
+                  ciChanged ||
+                  any([
+                    /^apps\/desktop\/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc)$/,
+                  ]),
+                collector:
+                  ciChanged ||
+                  any([/^collector\//, /^contracts\//, /^global\.json$/]),
+              };
+
+              for (const [key, value] of Object.entries(results)) {
+                core.setOutput(key, String(value));
+                core.info(`${key}=${value}`);
+              }
+            } catch (error) {
+              core.warning(`Change detection failed, running all CI jobs: ${error.message}`);
+              setAll('true');
+            }
+
+  headless:
+    name: Rust headless
+    needs: changes
+    if: >-
+      ${{ !cancelled() &&
+          (github.event_name != 'pull_request' ||
+           needs.changes.result != 'success' ||
+           needs.changes.outputs.headless == 'true') }}
+    runs-on: *linux
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,6 +171,12 @@ jobs:
 
   dependencies:
     name: Rust dependencies
+    needs: changes
+    if: >-
+      ${{ !cancelled() &&
+          (github.event_name != 'pull_request' ||
+           needs.changes.result != 'success' ||
+           needs.changes.outputs.dependencies == 'true') }}
     runs-on: *linux
     timeout-minutes: 10
     steps:
@@ -64,6 +199,12 @@ jobs:
 
   desktop:
     name: Desktop shell
+    needs: changes
+    if: >-
+      ${{ !cancelled() &&
+          (github.event_name != 'pull_request' ||
+           needs.changes.result != 'success' ||
+           needs.changes.outputs.desktop == 'true') }}
     # Only the desktop image includes the WebKit development packages.
     runs-on: >-
       ${{ vars.OVERCLOCK_RUNNERS == 'true' &&
@@ -90,7 +231,9 @@ jobs:
           node-version-file: .node-version
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      # Frontend verifies apps/desktop/pnpm-lock.yaml against supply-chain policies on lockfile
+      # changes and master pushes; skip the redundant 200+ registry lookups here.
+      - run: pnpm install --frozen-lockfile --trust-lockfile
         working-directory: apps/desktop
       - run: cargo clippy --locked -p overclock-desktop --all-targets -- -D warnings
       - run: cargo test --locked -p overclock-desktop
@@ -99,6 +242,12 @@ jobs:
 
   frontend:
     name: Frontend
+    needs: changes
+    if: >-
+      ${{ !cancelled() &&
+          (github.event_name != 'pull_request' ||
+           needs.changes.result != 'success' ||
+           needs.changes.outputs.frontend == 'true') }}
     runs-on: *linux
     timeout-minutes: 10
     defaults:
@@ -114,12 +263,28 @@ jobs:
           node-version-file: .node-version
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      # Run full supply-chain lockfile verification on master pushes and lockfile/manifest PRs.
+      - if: >-
+          ${{ github.event_name != 'pull_request' ||
+              needs.changes.result != 'success' ||
+              needs.changes.outputs.frontend_lockfile == 'true' }}
+        run: pnpm install --frozen-lockfile
+      - if: >-
+          ${{ github.event_name == 'pull_request' &&
+              needs.changes.result == 'success' &&
+              needs.changes.outputs.frontend_lockfile != 'true' }}
+        run: pnpm install --frozen-lockfile --trust-lockfile
       - run: pnpm check
       - run: pnpm test
 
   collector:
     name: Collector
+    needs: changes
+    if: >-
+      ${{ !cancelled() &&
+          (github.event_name != 'pull_request' ||
+           needs.changes.result != 'success' ||
+           needs.changes.outputs.collector == 'true') }}
     runs-on: *linux
     timeout-minutes: 10
     steps:
@@ -128,5 +293,7 @@ jobs:
         with:
           global-json-file: global.json
           skip-lts-prepass: true
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: collector/**/packages.lock.json
       - run: dotnet build collector
       - run: dotnet test --solution collector/Overclock.Collector.slnx --no-build
