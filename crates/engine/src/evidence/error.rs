@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::ffi;
 
+use super::manifest::CaptureState;
+
 /// The reason that the evidence store refused or failed an operation.
 ///
 /// A path is always relative to the data directory. An absolute path can hold the name of the user,
@@ -45,9 +47,15 @@ pub enum EvidenceError {
     /// A capture of another workspace gives the same error.
     #[error("the capture does not exist")]
     NotFound,
+    /// The capture has no saved evidence, because it still records or because it failed.
+    #[error("the capture has no evidence in the state {}", .0.as_str())]
+    NotCommitted(CaptureState),
     /// A message or a request breaks a rule, so the store did not save it.
     #[error("the evidence is not valid: {0}")]
     Invalid(&'static str),
+    /// The manifest of a capture is not usable.
+    #[error("the manifest of the capture is not usable: {0}")]
+    Damaged(Damage),
     /// The copy of the catalog is not equal to the catalog. The store did not migrate it.
     #[error("the backup of the catalog is not usable")]
     InvalidBackup,

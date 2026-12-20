@@ -243,10 +243,6 @@ impl PrivateFiles {
     }
 
     /// Reads a file. A file above `max_bytes` gives [`io::ErrorKind::InvalidData`].
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the reading part of #9 uses it")
-    )]
     pub(super) fn read_file(&self, entry: &str, max_bytes: usize) -> io::Result<Vec<u8>> {
         let mut content = Vec::new();
         let file = File::open(self.path(entry))?;

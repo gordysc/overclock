@@ -41,10 +41,6 @@ impl CaptureState {
     }
 
     /// Returns the state with a name from the catalog.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the reading part of #9 uses it")
-    )]
     pub(super) fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|state| state.as_str() == name)
     }

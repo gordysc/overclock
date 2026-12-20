@@ -2,12 +2,16 @@
 
 use std::sync::Arc;
 
+use overclock_protocol::ids::{CaptureId, WorkspaceId};
+use overclock_protocol::units::UtcNanos;
+
 use super::catalog::Catalog;
 use super::clock::{Clock, SystemClock};
 use super::directory::DataDirectory;
 use super::error::EvidenceError;
 use super::files::{Disk, PrivateFiles, SystemDisk};
 use super::recording::{CaptureStart, Recording};
+use super::snapshot::{self, CaptureSnapshot, CaptureSummary};
 
 /// The settings of an [`EvidenceStore`].
 #[derive(Debug, Clone)]
@@ -83,5 +87,37 @@ impl EvidenceStore {
     /// [`EvidenceError::LowDisk`] when the disk has too little free space.
     pub fn begin(&self, start: CaptureStart) -> Result<Recording, EvidenceError> {
         Recording::begin(Arc::clone(&self.catalog), Arc::clone(&self.clock), start)
+    }
+
+    /// Lists at most `limit` captures of a workspace, the newest first.
+    ///
+    /// `after` is the request time and the ID of the last capture of the page before. An unknown
+    /// workspace has no captures.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the database fails.
+    pub fn captures(
+        &self,
+        workspace: &WorkspaceId,
+        after: Option<(UtcNanos, &CaptureId)>,
+        limit: usize,
+    ) -> Result<Vec<CaptureSummary>, EvidenceError> {
+        snapshot::list(&self.catalog, workspace, after, limit)
+    }
+
+    /// Opens the committed evidence of a capture.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvidenceError::NotFound`] when the workspace has no such capture,
+    /// [`EvidenceError::NotCommitted`] when it has no evidence, and [`EvidenceError::Damaged`] when
+    /// its manifest is not the committed one.
+    pub fn capture(
+        &self,
+        workspace: &WorkspaceId,
+        capture: &CaptureId,
+    ) -> Result<CaptureSnapshot, EvidenceError> {
+        CaptureSnapshot::open(&self.catalog, workspace, capture)
     }
 }
