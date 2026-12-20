@@ -24,6 +24,7 @@ The reader repeats the [feasibility check](../docs/diagnostics.md#feasibility-ch
 | `--max-seconds <1-3600>` | The workload exits with code 3 after this time. The default is 300. |
 | `--ignore-stop` | The workload ignores the stop signal. Use it to test a forced stop. |
 | `--no-ready` | The workload runs but does not write the ready line. Use it to test a failed start. |
+| `--label <text>` | No effect. Use it to test that a tool does not report the arguments of a process. |
 
 To disable diagnostics, set `DOTNET_EnableDiagnostics=0` before the workload starts. The runtime reads this variable before any managed code runs.
 
@@ -58,4 +59,6 @@ The reader refuses a process that is not the workload, with exit code 2. It exit
 
 Use `WorkloadFixture.StartAsync` in `collector/Overclock.Collector.Tests`. It waits for the ready signal, and its disposal always ends the process.
 
-Each workload gets a private `TMPDIR`, which holds its diagnostics endpoint. Give the same directory to the tool under test. The tool can then find only that workload. Never attach a test to a process that the test did not start.
+Each workload gets a private `TMPDIR`, which holds its diagnostics endpoint and makes the cleanup simple.
+
+**A private `TMPDIR` does not isolate a test.** `DiagnosticsClient.GetPublishedProcesses()` also reads `/proc`, so it finds the .NET processes of every directory. Never connect to each process that it returns. Give the tool under test the PID of the workload, or replace the list of PIDs as `TestProcessTable` does. Never attach a test to a process that the test did not start.

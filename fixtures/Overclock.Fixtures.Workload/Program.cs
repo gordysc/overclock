@@ -24,9 +24,13 @@ for (var i = 0; i < args.Length; i++)
         lifetime = TimeSpan.FromSeconds(seconds);
         i++;
     }
+    else if (args[i] == "--label" && i + 1 < args.Length)
+    {
+        i++;
+    }
     else
     {
-        Console.Error.WriteLine("usage: Overclock.Fixtures.Workload [--max-seconds <1-3600>] [--ignore-stop] [--no-ready]");
+        Console.Error.WriteLine("usage: Overclock.Fixtures.Workload [--max-seconds <1-3600>] [--ignore-stop] [--no-ready] [--label <text>]");
         return UsageError;
     }
 }

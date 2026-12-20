@@ -11,7 +11,7 @@ public static class CommandLine
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
             .InformationalVersion;
 
-    /// <summary>Runs the worker and returns its exit code. Only requested output goes to <paramref name="output"/>.</summary>
+    /// <summary>Runs all arguments except <c>worker</c> and returns the exit code. Only requested output goes to <paramref name="output"/>.</summary>
     public static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error)
     {
         if (args is ["--version"])
@@ -20,7 +20,7 @@ public static class CommandLine
             return 0;
         }
 
-        error.WriteLine("usage: Overclock.Collector --version");
+        error.WriteLine("usage: Overclock.Collector worker | --version");
         return UsageError;
     }
 }

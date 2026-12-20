@@ -48,6 +48,14 @@ A `session` is `{"kind": "watch"}` or `{"kind": "capture", "capture_id": "..."}`
 
 A worker refuses a `bind` whose identity or cookie is not that of the live process. The fault is `target_exited`.
 
+**Order.** A worker answers the commands one at a time, in order. The engine waits for each answer before it sends the next command. A worker can close the connection when 16 commands wait. A `shutdown` after the hello does not wait: it interrupts the command that runs, which then has no answer. The end of the input has the same effect.
+
+**Refused commands.** The fault is `invalid_command` for a command before the hello, a second hello, a second `bind` after a `bound`, and a `stop` without a target. The worker continues. When commands are missing, it sends the same fault without a `request_id` and then answers the command that arrived.
+
+**Stop without a session.** No command starts a session yet. A `stop` for the correct generation thus has no answer.
+
+**Exit code.** 0 after a shutdown or the end of the input between two frames. Any other end of the connection is not 0.
+
 ## Events
 
 | Type | Fields |
