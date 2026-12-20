@@ -16,6 +16,10 @@ workspace = true
 getrandom.workspace = true
 # IDs, units and worker messages, which the engine stores as they arrive. Also the lock files.
 overclock-protocol.workspace = true
+# Holds the catalog of saved captures.
+rusqlite.workspace = true
+# `fs` reads the free space.
+rustix = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
 # `net` has the Unix sockets, `rt` the tasks, `sync` the channels, `signal` the handlers for SIGTERM
 # and SIGINT, `time` the timers and `macros` the `select!` macro.
