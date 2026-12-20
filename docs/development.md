@@ -9,7 +9,9 @@ Overclock builds on Linux x64. The repository holds a Cargo workspace, a React f
 | Rust | `rust-toolchain.toml` | [rustup](https://rustup.rs) installs the pinned version on the first `cargo` command. |
 | Node.js 26 | `.node-version` | Any version manager that reads `.node-version`. |
 | pnpm | `packageManager` in `apps/desktop/package.json` | [pnpm](https://pnpm.io/installation) switches to the pinned version. |
-| .NET 10 SDK | `global.json` | [.NET downloads](https://dotnet.microsoft.com/download/dotnet/10.0). A later patch in the same feature band also works. |
+| .NET 11 SDK | `global.json` | [.NET downloads](https://dotnet.microsoft.com/download/dotnet/11.0). A later patch in the same feature band also works. |
+
+The collector and its tests target only `net11.0`. Profiling targets must also run on .NET 11.
 
 The desktop also needs a C toolchain and the WebKitGTK development packages. The headless engine and the collector do not need WebKitGTK.
 

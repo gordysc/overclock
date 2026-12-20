@@ -20,12 +20,20 @@ env:
 jobs:
   headless:
     name: Rust headless
-    runs-on: ubuntu-24.04
+    # Only master pushes and the owner's same-repository PRs use the local pool.
+    runs-on: &linux >-
+      ${{ vars.OVERCLOCK_RUNNERS == 'true' &&
+          (github.event_name == 'push' ||
+           (github.actor == github.repository_owner &&
+            github.event.pull_request.user.login == github.repository_owner &&
+            github.event.pull_request.head.repo.full_name == github.repository)) &&
+          'overclock-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       # This job never installs the webview development packages.
       - run: scripts/check-headless.sh
@@ -34,32 +42,53 @@ jobs:
 
   dependencies:
     name: Rust dependencies
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          arguments: --workspace --locked
+      - name: Install cargo-deny without Docker
+        working-directory: ${{ runner.temp }}
+        env:
+          VERSION: "0.22.2"
+          SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+        run: |
+          if [[ "$(cargo-deny --version 2>/dev/null || true)" == "cargo-deny $VERSION" ]]; then
+            exit 0
+          fi
+          archive="cargo-deny-$VERSION-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 -o deny.tar.gz "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$archive.tar.gz"
+          echo "$SHA256  deny.tar.gz" | sha256sum --check
+          tar -xzf deny.tar.gz "$archive/cargo-deny"
+          echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
+      - run: cargo deny --workspace --locked check
 
   desktop:
     name: Desktop shell
-    runs-on: ubuntu-24.04
+    # Only the desktop image includes the WebKit development packages.
+    runs-on: >-
+      ${{ vars.OVERCLOCK_RUNNERS == 'true' &&
+          (github.event_name == 'push' ||
+           (github.actor == github.repository_owner &&
+            github.event.pull_request.user.login == github.repository_owner &&
+            github.event.pull_request.head.repo.full_name == github.repository)) &&
+          'overclock-desktop' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
+      - if: runner.environment == 'github-hosted'
+        run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: apps/desktop/package.json
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
         working-directory: apps/desktop
@@ -70,7 +99,7 @@ jobs:
 
   frontend:
     name: Frontend
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 10
     defaults:
       run:
@@ -83,7 +112,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
@@ -92,12 +121,13 @@ jobs:
 
   collector:
     name: Collector
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+          skip-lts-prepass: true
       - run: dotnet build collector
       - run: dotnet test --solution collector/Overclock.Collector.slnx --no-build

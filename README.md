@@ -2,7 +2,7 @@
 
 # Overclock
 
-A local profiler for running .NET and Aspire applications. Find a slow request, inspect the services it touches, then capture managed stacks and runtime events from the process that needs investigation. Local agents can inspect the same evidence through MCP.
+A local profiler for .NET 11 applications, including services orchestrated by Aspire. Find a slow request, inspect the services it touches, then capture managed stacks and runtime events from the process that needs investigation. Local agents can inspect the same evidence through MCP.
 
 **Status** — Early development. The workspaces build, but no profiler or MCP server ships yet.
 
@@ -10,7 +10,7 @@ A local profiler for running .NET and Aspire applications. Find a slow request, 
 
 ## How it will work
 
-Select a running .NET process or an Aspire AppHost. Use the request waterfall to locate a slow service when spans are available. Record a short managed profile during a reproduction, then explore the flame graph, GC pauses and thread pool activity. Compare the same workload after a change.
+Select a running .NET 11 process or an Aspire AppHost. Use the request waterfall to locate a slow service when spans are available. Record a short managed profile during a reproduction, then explore the flame graph, GC pauses and thread pool activity. Compare the same workload after a change.
 
 Inspired by [OpenIDEA](https://github.com/l0ng-ai/openidea), Overclock pairs a Tauri and React desktop with a headless Rust engine. A .NET worker collects EventPipe data. The desktop, CLI and local MCP clients query the same saved evidence.
 

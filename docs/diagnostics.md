@@ -17,22 +17,22 @@ A temporary Linux x64 console probe launched a disposable child, waited for read
 
 | Collector → target | Counter events | Samples with stacks / samples | Stacks containing test method | Reported events lost |
 | --- | ---: | ---: | ---: | ---: |
-| .NET 10 → 10 | 108 | 5,709 / 5,709 | 2,853 | 0 |
-| .NET 10 → 11 | 108 | 5,696 / 5,696 | 2,847 | 0 |
 | .NET 11 → 11 | 108 | 5,699 / 5,699 | 2,848 | 0 |
 
-Packages were Microsoft.Diagnostics.NETCore.Client 0.2.750501 and Microsoft.Diagnostics.Tracing.TraceEvent 4.0.2. The results support trying a single .NET 10 worker. They do not establish performance, symbol coverage for real projects, Aspire interoperability or other OS support. The Aspire CLI 13.6.0 command options below were checked locally via help. Validate real JSON fixtures before committing to version support.
+Packages were Microsoft.Diagnostics.NETCore.Client 0.2.750501 and Microsoft.Diagnostics.Tracing.TraceEvent 4.0.2. The results cover only the .NET 11 collector and target combination. They do not establish performance, symbol coverage for real projects, Aspire interoperability or other OS support. The Aspire CLI 13.6.0 command options below were checked locally via help. Validate real JSON fixtures before committing to version support.
 
 ## Attach to a running app
 
 ### Standalone .NET
+
+Only .NET 11 CoreCLR targets are supported. Report `runtime_unsupported` for other runtimes before starting collection.
 
 1. The discovery worker calls `DiagnosticsClient.GetPublishedProcesses()`. Intersect published PIDs with same-user, live OS processes. Exclude Overclock itself. Resolve minimal process metadata without retaining command lines or environment values. A manual PID selection follows the same checks.
 2. Issue a random target ID bound to workspace, host boot identity, PID and OS start identity. Include a runtime instance cookie where available. Open a process handle where supported and verify identity before and immediately after opening diagnostics IPC. On a race, close the session and discard data. No follow-by-PID.
 3. Watch only explicitly selected targets. A diagnostics endpoint can disappear, be disabled or be in a different namespace. Report `target_exited`, `diagnostics_disabled_or_unavailable`, `access_denied`, `runtime_unsupported` or `session_busy` as supported by evidence. Offer to recheck same-user access, runtime diagnostics settings and the shared temporary directory. Never elevate, resume a suspended runtime or change target settings.
 4. On process exit seal partial evidence. A restarted process gets a new generation. A user may opt into following a verified Aspire resource for monitoring. Detailed capture and agent approval stay bound to the original generation.
 
-The [.NET diagnostics client](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/diagnostics-client-library) provides collection and [diagnostic ports](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/diagnostic-port) explain the access model. Classic .NET Framework, Mono, Native AOT and other runtimes need independent capability tests.
+The [.NET diagnostics client](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/diagnostics-client-library) provides collection and [diagnostic ports](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/diagnostic-port) explain the access model.
 
 ### Aspire
 
