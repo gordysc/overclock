@@ -427,7 +427,8 @@ fn realistic_sample_block_fits_in_one_frame() {
     assert_eq!(decode(&payload), Ok(envelope));
 }
 
-/// The limits of the worker for one answer. Every value has its largest size in UTF-8.
+/// The limits of the worker for one answer. Every value has its largest size in JSON: six bytes for
+/// each UTF-16 unit of a name, and two bytes for a printable ASCII character of a message.
 #[test]
 fn largest_enumerated_event_fits_in_one_frame() {
     let longest_id = "a".repeat(64);
@@ -437,10 +438,12 @@ fn largest_enumerated_event_fits_in_one_frame() {
             pid: ProcessId::MAX,
             start_id: StartId::new(&*longest_id).expect("a valid ID"),
         },
-        name: "語".repeat(128),
+        // The contract forbids this character in a name. It has the size of the escapes that the C#
+        // encoder uses for other characters.
+        name: "\u{1}".repeat(128),
         probe: Probe::Unavailable {
             code: FaultCode::DiagnosticsDisabledOrUnavailable,
-            message: "語".repeat(300),
+            message: "\"".repeat(300),
         },
     };
     let envelope = EventEnvelope {

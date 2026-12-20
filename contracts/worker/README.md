@@ -67,7 +67,7 @@ A worker refuses a `bind` whose identity or cookie is not that of the live proce
 
 **Probe.** `{"result": "ready", "runtime_version": "11.0.1", "runtime_cookie": "..."}` or `{"result": "unavailable", "code": "timed_out", "message": "..."}`. `code` is a [fault code](#fault-codes). A process that the worker cannot attach to stays in the list with the reason.
 
-**Size of the list.** `omitted` is the number of processes that the worker found but did not list. An answer has at most 512 processes. A `name` has at most 128 UTF-16 code units and the `message` of a probe has at most 300 ASCII characters. The answer then always fits in one frame. A decoder does not check these three limits.
+**Size of the list.** `omitted` is the number of processes that the worker found but did not list. An answer has at most 512 processes. A `name` has at most 128 UTF-16 code units and no control character. The `message` of a probe has at most 300 printable ASCII characters. A `runtime_version` has at most 64 characters from `A-Z`, `a-z`, `0-9`, `.` and `-`. The answer then always fits in one frame, also with the longest JSON escapes. A decoder does not check these limits.
 
 **Clock anchor.** `anchor`, and `start` and `end` of `finished`, have the fields `monotonic`, `utc` and `uncertainty_ns`. They give one moment on both clocks. All other `start` fields are monotonic times.
 

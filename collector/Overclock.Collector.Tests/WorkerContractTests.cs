@@ -252,19 +252,20 @@ public sealed class WorkerContractTests
 
     /// <summary>
     /// The limits of the worker for one answer. The encoder escapes a character outside the basic plane with six
-    /// bytes for each UTF-16 unit, which is the largest size of a name.
+    /// bytes for each UTF-16 unit, which is the largest size of a name. A quote has two bytes, which is the largest
+    /// size of a printable ASCII character.
     /// </summary>
     [Theory]
-    [InlineData("語", 128, "語")]
-    [InlineData("😀", 64, "m")]
-    public void LargestEnumeratedEventFitsInOneFrame(string nameText, int repeats, string messageText)
+    [InlineData("語", 128)]
+    [InlineData("😀", 64)]
+    public void LargestEnumeratedEventFitsInOneFrame(string nameText, int repeats)
     {
         var longestId = new string('a', 64);
         var process = new DiscoveredProcess(
             new ProcessIdentity(new(longestId), new(int.MaxValue), new(longestId)),
             string.Concat(Enumerable.Repeat(nameText, repeats)),
             new UnavailableProbe(
-                FaultCode.DiagnosticsDisabledOrUnavailable, string.Concat(Enumerable.Repeat(messageText, 300))));
+                FaultCode.DiagnosticsDisabledOrUnavailable, new string('"', 300)));
         var enumerated = new Enumerated([.. Enumerable.Repeat(process, 512)], new Count(Integer.MaxJson));
 
         var payload = MessageCodec.Encode(
