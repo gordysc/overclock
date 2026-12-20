@@ -25,128 +25,19 @@ jobs:
   changes:
     name: Detect changes
     if: github.event_name == 'pull_request'
-    # Only master pushes and the owner's same-repository PRs use the local pool.
-    runs-on: &linux >-
-      ${{ vars.OVERCLOCK_RUNNERS == 'true' &&
-          (github.event_name == 'push' ||
-           (github.actor == github.repository_owner &&
-            github.event.pull_request.user.login == github.repository_owner &&
-            github.event.pull_request.head.repo.full_name == github.repository)) &&
-          'overclock-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: 5
+    uses: ./.github/workflows/ci-changes.yml
+    with:
+      # Only master pushes and the owner's same-repository PRs use the local pool.
+      runner: &linux >-
+        ${{ vars.OVERCLOCK_RUNNERS == 'true' &&
+            (github.event_name == 'push' ||
+             (github.actor == github.repository_owner &&
+              github.event.pull_request.user.login == github.repository_owner &&
+              github.event.pull_request.head.repo.full_name == github.repository)) &&
+            'overclock-linux' || 'ubuntu-24.04' }}
     permissions:
       contents: read
       pull-requests: read
-    outputs:
-      headless: ${{ steps.filter.outputs.headless }}
-      dependencies: ${{ steps.filter.outputs.dependencies }}
-      desktop: ${{ steps.filter.outputs.desktop }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-      frontend_lockfile: ${{ steps.filter.outputs.frontend_lockfile }}
-      collector: ${{ steps.filter.outputs.collector }}
-    steps:
-      - id: filter
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const setAll = (value) => {
-              for (const key of [
-                'headless',
-                'dependencies',
-                'desktop',
-                'frontend',
-                'frontend_lockfile',
-                'collector',
-              ]) {
-                core.setOutput(key, value);
-              }
-            };
-
-            try {
-              const pr = context.payload.pull_request;
-              if (!pr || pr.changed_files > 300) {
-                core.info('Running all CI jobs (missing PR payload or >300 changed files).');
-                setAll('true');
-                return;
-              }
-
-              const files = await github.paginate(github.rest.pulls.listFiles, {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                pull_number: pr.number,
-                per_page: 100,
-              });
-
-              const paths = files.flatMap((file) =>
-                file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
-              );
-
-              const any = (patterns) => paths.some((p) => patterns.some((re) => re.test(p)));
-              const ciChanged = any([/^\.github\/workflows\/ci\.yml$/]);
-
-              // Keep these aligned with cross-boundary checks:
-              // - Rust headless runs `cargo fmt --all` (covering src-tauri) and checks committed TS bindings.
-              // - Frontend typechecks against contracts/client.
-              // - Collector tests read contracts/frames and contracts/worker.
-              const results = {
-                headless:
-                  ciChanged ||
-                  any([
-                    /^crates\//,
-                    /^contracts\//,
-                    /^scripts\/check-headless\.sh$/,
-                    /^apps\/desktop\/src-tauri\//,
-                    /^apps\/desktop\/src\/features\/shared\/protocol\/client-bindings\.ts$/,
-                    /^Cargo\.(toml|lock)$/,
-                    /^rust-toolchain\.toml$/,
-                    /^\.?rustfmt\.toml$/,
-                    /^\.cargo\//,
-                  ]),
-                dependencies:
-                  ciChanged ||
-                  any([
-                    /(^|\/)Cargo\.toml$/,
-                    /^Cargo\.lock$/,
-                    /^deny\.toml$/,
-                    /^rust-toolchain\.toml$/,
-                    /^\.cargo\//,
-                  ]),
-                desktop:
-                  ciChanged ||
-                  any([
-                    /^apps\/desktop\//,
-                    /^crates\/protocol\//,
-                    /^Cargo\.(toml|lock)$/,
-                    /^rust-toolchain\.toml$/,
-                    /^\.cargo\//,
-                    /^\.node-version$/,
-                  ]),
-                frontend:
-                  ciChanged ||
-                  paths.some(
-                    (p) =>
-                      (p.startsWith('apps/desktop/') && !p.startsWith('apps/desktop/src-tauri/')) ||
-                      p.startsWith('contracts/client/') ||
-                      p === '.node-version',
-                  ),
-                frontend_lockfile:
-                  ciChanged ||
-                  any([
-                    /^apps\/desktop\/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc)$/,
-                  ]),
-                collector:
-                  ciChanged ||
-                  any([/^collector\//, /^contracts\//, /^global\.json$/]),
-              };
-
-              for (const [key, value] of Object.entries(results)) {
-                core.setOutput(key, String(value));
-                core.info(`${key}=${value}`);
-              }
-            } catch (error) {
-              core.warning(`Change detection failed, running all CI jobs: ${error.message}`);
-              setAll('true');
-            }
 
   headless:
     name: Rust headless
