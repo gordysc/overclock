@@ -4,6 +4,7 @@
 # Frontend
 node_modules/
 /apps/desktop/dist/
+/apps/desktop/.vitest/
 /apps/desktop/src-tauri/gen/
 *.tsbuildinfo
 

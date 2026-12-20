@@ -15,6 +15,14 @@ updates:
     directories: [/apps/desktop, /docs]
     schedule: { interval: weekly }
     commit-message: { prefix: build, include: scope }
+    # These must move together. See "Change a dependency" in docs/development.md.
+    ignore:
+      - dependency-name: vite-plus
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      - dependency-name: vite
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      - dependency-name: "@voidzero-dev/vite-plus-core"
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
     groups:
       npm:
         update-types: [minor, patch]
