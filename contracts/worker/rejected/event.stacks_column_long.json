@@ -1,0 +1,1 @@
+{"schema": "worker", "major": 1, "sequence": 7, "event": {"type": "sample_block", "generation": 2, "capture_id": "cap_01", "start": "82000000000", "weight_unit": "count", "offsets_ns": [0, 1000000, 1000000, 9007199254740991], "threads": [4711, 4711, 4712, 4711], "stacks": [0, 1, 7, 1, 0], "weights": [1, 1, 2, 1]}}

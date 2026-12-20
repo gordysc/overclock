@@ -1,0 +1,1 @@
+{"schema": "worker", "major": 1, "request_id": null, "sequence": 7, "timeout_ms": 5000, "command": {"type": "shutdown"}}

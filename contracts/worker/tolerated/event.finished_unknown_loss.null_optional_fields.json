@@ -1,0 +1,24 @@
+{
+  "schema": "worker",
+  "major": 1,
+  "sequence": 7,
+  "event": {
+    "type": "finished",
+    "generation": 2,
+    "session": {
+      "kind": "watch"
+    },
+    "outcome": "partial",
+    "start": {
+      "monotonic": "0",
+      "utc": "-1",
+      "uncertainty_ns": 1200
+    },
+    "end": {
+      "monotonic": "9223372036854775807",
+      "utc": "9223372036854775807",
+      "uncertainty_ns": 1200
+    },
+    "events_lost": null
+  }
+}

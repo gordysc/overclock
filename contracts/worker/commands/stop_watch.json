@@ -1,0 +1,14 @@
+{
+  "schema": "worker",
+  "major": 1,
+  "request_id": "req-1",
+  "sequence": 2,
+  "timeout_ms": 5000,
+  "command": {
+    "type": "stop",
+    "generation": 2,
+    "session": {
+      "kind": "watch"
+    }
+  }
+}
