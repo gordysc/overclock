@@ -1,1 +1,7 @@
-//! Versioned client messages, IDs, units, pagination and errors, plus the shared IPC client.
+//! Versioned messages between Overclock processes: the engine, its clients and its workers.
+
+pub mod frame;
+pub mod ids;
+pub mod sequence;
+pub mod units;
+pub mod version;

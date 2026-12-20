@@ -22,10 +22,18 @@ publish = false
 [workspace.dependencies]
 # Parses command-line arguments. The `derive` feature generates the parser from a struct.
 clap = { version = "4.6", features = ["derive"] }
+# Converts Rust types to and from data formats. `derive` generates the conversions from a type.
+serde = { version = "1.0", features = ["derive"] }
+# The JSON format for serde. Without `float_roundtrip`, a parsed number can differ in its last bit.
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 # Hosts the React workbench in a native window that uses the system webview.
 tauri = "2.13"
 # Build script half of Tauri. It prepares the configuration and permissions at compile time.
 tauri-build = "2.8"
+# Generates the `Error` and `Display` implementations of an error type.
+thiserror = "2.0"
+# Asynchronous IO. Each member selects the features that it needs.
+tokio = "1.54"
 
 # Lints apply to each member that sets `[lints] workspace = true`. CI turns warnings into errors.
 [workspace.lints.rust]
