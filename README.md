@@ -64,3 +64,11 @@ The [Architecture site workflow](.github/workflows/docs.yml) builds documentatio
 3. Run **Actions → Architecture site → Run workflow** on `master`. The deployment job reports the site URL. The default project address is `https://gordysc.github.io/overclock/`.
 
 After setup, pushes to `master` that change the docs, site icon or workflow redeploy the site. Removing the variable stops future deployments. To take down an existing site, unpublish it in Pages settings.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to report a bug or propose a change.
+
+## License
+
+Overclock is available under the [MIT License](LICENSE).
