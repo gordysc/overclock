@@ -56,7 +56,11 @@ cargo clippy --locked -p overclock-desktop --all-targets -- -D warnings
 cargo test --locked -p overclock-desktop
 pnpm --dir apps/desktop tauri build --debug --no-bundle -- --locked
 
+# Rust dependencies
+cargo deny --workspace --locked check
+
 # Frontend
+pnpm --dir apps/desktop lint
 pnpm --dir apps/desktop typecheck
 pnpm --dir apps/desktop test
 
@@ -70,3 +74,17 @@ Cargo commands without `-p` or `--workspace` cover the headless crates only. `sc
 ## Change a dependency
 
 Commit the lockfile with the manifest. CI rejects a stale `Cargo.lock`, `pnpm-lock.yaml` or `packages.lock.json`. After you edit `collector/Directory.Packages.props`, run `dotnet restore collector` to update the NuGet lockfiles.
+
+[cargo-deny](https://embarkstudios.github.io/cargo-deny/) checks the licenses, advisories and sources of Rust dependencies against `deny.toml`. Install it with `cargo install --locked cargo-deny`.
+
+## Publish the architecture site
+
+The [Architecture site workflow](../.github/workflows/docs.yml) builds documentation changes on pull requests. Pushes to `master` that change the docs, site icon or workflow deploy the [public site](https://gordysc.github.io/overclock/).
+
+Publishing is opt-in, so a fork needs this setup. **A Pages site can be public even when the repository is private.** Check [plan eligibility and site visibility](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages) first.
+
+1. Under **Settings → Pages**, select **GitHub Actions** as the source.
+2. Under **Settings → Secrets and variables → Actions → Variables**, create a repository variable named `DOCS_PAGES_ENABLED` with the value `true`.
+3. Run **Actions → Architecture site → Run workflow** on `master`. The deployment job reports the site URL.
+
+Remove the variable to stop future deployments. To take down an existing site, unpublish it in Pages settings.

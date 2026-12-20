@@ -6,6 +6,8 @@ A local profiler for running .NET and Aspire applications. Find a slow request, 
 
 **Status** — Early development. The workspaces build, but no profiler or MCP server ships yet.
 
+**[Read the architecture site](https://gordysc.github.io/overclock/)**
+
 ## How it will work
 
 Select a running .NET process or an Aspire AppHost. Use the request waterfall to locate a slow service when spans are available. Record a short managed profile during a reproduction, then explore the flame graph, GC pauses and thread pool activity. Compare the same workload after a change.
@@ -55,19 +57,13 @@ pnpm dev
 
 Open the printed URL under `/overclock/`. To test the production build, run `pnpm build` followed by `pnpm preview` from the same directory.
 
-### GitHub Pages
-
-The [Architecture site workflow](.github/workflows/docs.yml) builds documentation changes on pull requests. Publishing is opt-in. **A Pages site can be public even when the repository is private.** Check [plan eligibility and site visibility](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages) and review the generated site before publishing.
-
-1. Under **Settings → Pages**, select **GitHub Actions** as the source.
-2. Under **Settings → Secrets and variables → Actions → Variables**, create a repository variable named `DOCS_PAGES_ENABLED` with the value `true`.
-3. Run **Actions → Architecture site → Run workflow** on `master`. The deployment job reports the site URL. The default project address is `https://gordysc.github.io/overclock/`.
-
-After setup, pushes to `master` that change the docs, site icon or workflow redeploy the site. Removing the variable stops future deployments. To take down an existing site, unpublish it in Pages settings.
+Pushes to `master` publish the site. [Publish the architecture site](docs/development.md#publish-the-architecture-site) covers the setup.
 
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to report a bug or propose a change.
+
+Report a vulnerability privately. See [SECURITY.md](SECURITY.md).
 
 ## License
 

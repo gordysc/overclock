@@ -10,6 +10,8 @@ Open an issue before you start a large change or one that departs from the [desi
 
 ## Report a bug
 
+Report vulnerabilities privately instead. See [SECURITY.md](SECURITY.md).
+
 [Open an issue](https://github.com/gordysc/overclock/issues/new) with the steps to reproduce, what you expected, what happened, and your OS and tool versions. Issues are public. Remove secrets and private data from logs, traces and captures before you attach them.
 
 ## Make a change

@@ -4,6 +4,7 @@ description = "Headless owner of Overclock targets, captures and evidence"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 # Inherit the lint levels from the root Cargo.toml.
