@@ -24,11 +24,18 @@ internal sealed class ChildProcess : IAsyncDisposable
     /// <summary>The exit code, or <see langword="null"/> while the process runs.</summary>
     public int? ExitCode { get; private set; }
 
+    /// <summary>The bytes of standard input. Do not use it together with <see cref="WriteLine"/>.</summary>
+    public Stream Input => process.StandardInput.BaseStream;
+
+    /// <summary>The bytes of standard output. Do not use it together with <see cref="ReadLineAsync"/>.</summary>
+    public Stream Output => process.StandardOutput.BaseStream;
+
     /// <param name="temporaryDirectory">
-    /// The directory for the diagnostics endpoint. Processes with different directories do not see each other.
+    /// The directory for the diagnostics endpoint. It does not hide the process from a tool with another directory.
     /// </param>
+    /// <param name="marker">A value for the environment variable <c>OVERCLOCK_TEST_MARKER</c>.</param>
     public static ChildProcess Start(
-        Assembly program, string temporaryDirectory, bool diagnostics, IEnumerable<string> args)
+        Assembly program, string temporaryDirectory, bool diagnostics, IEnumerable<string> args, string? marker = null)
     {
         // The host runs the program in its own process, so the PID is the PID of the target.
         var host = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "../../../dotnet"));
@@ -46,6 +53,11 @@ internal sealed class ChildProcess : IAsyncDisposable
         }
 
         start.Environment["TMPDIR"] = temporaryDirectory;
+        if (marker is not null)
+        {
+            start.Environment["OVERCLOCK_TEST_MARKER"] = marker;
+        }
+
         if (!diagnostics)
         {
             start.Environment["DOTNET_EnableDiagnostics"] = "0";

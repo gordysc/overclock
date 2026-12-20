@@ -3,9 +3,12 @@ using Overclock.Fixtures;
 namespace Overclock.Collector.Tests.Fixtures;
 
 /// <summary>
-/// A running <c>Overclock.Fixtures.Workload</c> with a private temporary directory. Its diagnostics endpoint is in that
-/// directory, so a tool with the same directory can find only this process.
+/// A running <c>Overclock.Fixtures.Workload</c> with a private temporary directory for its diagnostics endpoint.
 /// </summary>
+/// <remarks>
+/// The directory makes the cleanup simple. It does not isolate the tool under test, because the search for published
+/// processes also reads <c>/proc</c> and finds the processes of other developers. Give a tool the PID of this process.
+/// </remarks>
 internal sealed class WorkloadFixture : IAsyncDisposable
 {
     private static readonly TimeSpan StartDeadline = TimeSpan.FromSeconds(30);
@@ -23,18 +26,19 @@ internal sealed class WorkloadFixture : IAsyncDisposable
 
     public ReadySignal Ready { get; private set; } = null!;
 
-    /// <summary>The value of <c>TMPDIR</c> for a tool that must find this process.</summary>
+    /// <summary>The value of <c>TMPDIR</c> of this process.</summary>
     public string TemporaryDirectory => directory.FullName;
 
     /// <summary>Starts the workload and waits for its ready signal. A failed start leaves no process.</summary>
     public static async Task<WorkloadFixture> StartAsync(
-        CancellationToken cancellation, bool diagnostics = true, TimeSpan? deadline = null, params string[] args)
+        CancellationToken cancellation, bool diagnostics = true, TimeSpan? deadline = null, string? marker = null,
+        params string[] args)
     {
         var directory = Directory.CreateTempSubdirectory("overclock-fixture-");
         ChildProcess process;
         try
         {
-            process = ChildProcess.Start(typeof(BusyWork).Assembly, directory.FullName, diagnostics, args);
+            process = ChildProcess.Start(typeof(BusyWork).Assembly, directory.FullName, diagnostics, args, marker);
         }
         catch
         {
