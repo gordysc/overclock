@@ -12,4 +12,4 @@ if grep -E '^(tauri|wry|tao|webkit2gtk|javascriptcore|gtk|overclock-desktop)' <<
   exit 1
 fi
 
-target/debug/overclock --version
+cargo run --locked -p overclock -- --version
