@@ -101,4 +101,4 @@ The set is open. A receiver keeps an unknown code as an unknown value and never 
 
 The design also names the commands `enumerate`, `bind`, `watch` and `record`, and the event `runtime_events`. Their payloads belong to the issues that implement them. The same is true for the `kind` of a sample and the source location of a frame.
 
-To add a message, add one enum variant in each implementation and at least one fixture.
+To add a message, add one message type in each implementation and at least one fixture.
