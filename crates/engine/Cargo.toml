@@ -38,6 +38,8 @@ tokio = { workspace = true, features = [
   "sync",
   "time",
 ] }
+# Cancellation tokens, and with `rt` a task handle that drops its task.
+tokio-util = { workspace = true, features = ["rt"] }
 tracing.workspace = true
 zstd.workspace = true
 
@@ -47,4 +49,5 @@ zstd.workspace = true
 allocation-counter = "0.8"
 tempfile.workspace = true
 # `test-util` can pause the clock, so that a test of a two-minute limit takes no time.
-tokio = { workspace = true, features = ["test-util"] }
+# `rt-multi-thread` lets a test continue while a job blocks its thread.
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }

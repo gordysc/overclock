@@ -55,6 +55,8 @@ The engine answers a request that breaks the order with an error, and then close
 
 Each other error before authentication also closes the connection. After authentication, the connection goes on after an error, if the message had a valid request ID. Otherwise the engine closes it without an answer.
 
+The engine answers the requests of one connection at the same time, so a later request can get its response first. At most 32 requests of a connection can be in flight. A request is in flight until the engine wrote its response. The next one gets `overloaded`. A request with the ID of a request that is in flight gets `invalid_request`, and the first one goes on. Thus two responses can have this ID.
+
 The engine closes a connection without an answer in two more cases: 32 clients are already connected, or the engine stops. In the second case, connect again and start with `hello`.
 
 ### Credentials
@@ -99,10 +101,10 @@ An error has a `code`, a `message` for a person, and an optional `retry_after_ms
 | `invalid_request` | The request is not valid. |
 | `deadline_exceeded` | The timeout of the request ended first. |
 | `cancelled` | The client cancelled the request. |
-| `overloaded` | The engine has too much work. Send the request again after `retry_after_ms`. |
+| `overloaded` | The engine has too much work, or the client reached a limit. Send the request again after `retry_after_ms`. |
 | `unauthorized` | The credential is not valid, or it does not permit the operation. |
 | `not_found` | The engine does not have the object that the request names, or the client has no access to it. |
-| `internal` | The engine has a defect. |
+| `internal` | The engine has a defect, or the result does not fit in a frame. |
 
 A client must accept a code that it does not know, because a later minor version can add one. These codes are separate from the fault codes of a worker.
 

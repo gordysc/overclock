@@ -18,9 +18,12 @@ use overclock_protocol::units::TimeoutMillis;
 use overclock_protocol::version::ProtocolVersion;
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use super::*;
+
+mod requests;
 
 /// Returns the directories of an engine below a temporary directory.
 ///
@@ -68,18 +71,29 @@ struct Running {
     directories: Directories,
     /// Ends when the engine stops.
     task: JoinHandle<StopReason>,
+    /// Stops the engine when it is dropped, like a signal does.
+    stop: oneshot::Sender<()>,
+    /// The jobs of the engine.
+    jobs: Jobs,
 }
 
 impl Running {
     /// Starts an engine that accepts processes of the user `owner`.
     async fn new(owner: u32) -> Self {
         let (root, directories) = directories();
-        let daemon = Daemon::start(&directories, Box::new(TestGrants), owner).await;
-        let task = tokio::spawn(daemon.unwrap().serve(std::future::pending()));
+        let daemon = Daemon::start(&directories, Box::new(TestGrants), owner)
+            .await
+            .unwrap();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let stopped = async {
+            let _ = stopped.await;
+        };
         Self {
             _root: root,
             directories,
-            task,
+            jobs: daemon.context.jobs.clone(),
+            task: tokio::spawn(daemon.serve(stopped)),
+            stop,
         }
     }
 

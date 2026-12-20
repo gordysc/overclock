@@ -1,9 +1,12 @@
 //! The daemon: one engine for each user, which clients reach through a private socket.
 
-mod access;
+pub mod access;
 mod activity;
 mod connection;
 mod endpoint;
+pub mod jobs;
+pub mod requests;
+mod session;
 #[cfg(test)]
 mod tests;
 
@@ -26,6 +29,7 @@ use self::access::{Credentials, Grants, NoGrants};
 use self::activity::Activity;
 use self::connection::Context;
 use self::endpoint::Endpoint;
+use self::jobs::Jobs;
 use crate::evidence::DataDirectory;
 
 /// The time without activity after which the engine exits.
@@ -37,6 +41,9 @@ const ENGINE_LOCK_LIMIT: Duration = Duration::from_secs(10);
 /// The time that a new engine waits for the data directory. After a crash, the operating system
 /// releases the two locks one after the other.
 const WRITER_LOCK_LIMIT: Duration = Duration::from_secs(1);
+/// The time that jobs have to finish when the engine stops. With the close of the connections it must
+/// stay well below [`ENGINE_LOCK_LIMIT`], or a new engine stops waiting too early.
+const JOB_LIMIT: Duration = Duration::from_secs(5);
 /// The time between two attempts to take a lock.
 const LOCK_POLL: Duration = Duration::from_millis(50);
 /// The pause after a failed accept. Without it, a lack of file descriptors causes a busy loop.
@@ -160,6 +167,7 @@ impl Daemon {
         let secret = Secret::from_random(random_bytes()?);
         let instance_id = format!("engine_{:032x}", u128::from_le_bytes(random_bytes()?));
         let endpoint = Endpoint::open(directories, &secret, owner).await?;
+        let activity = Activity::new();
         let context = Context {
             instance_id: EngineInstanceId::new(instance_id)
                 .expect("the ID has only valid characters"),
@@ -171,7 +179,8 @@ impl Daemon {
                 management: secret,
                 grants,
             },
-            activity: Activity::new(),
+            jobs: Jobs::new(activity.clone()),
+            activity,
         };
         tracing::info!(engine = %context.instance_id, "the engine started");
         Ok(Self {
@@ -193,12 +202,15 @@ impl Daemon {
         // Destructuring takes the fields apart, so that the order is visible here.
         let Self {
             endpoint,
+            context,
             _data: data,
             _engine_lock: engine_lock,
             ..
         } = self;
         drop(endpoint);
         connections.shutdown().await;
+        // No client is left, so no request can start a job now.
+        context.jobs.stop(JOB_LIMIT).await;
         drop(data);
         drop(engine_lock);
         reason
@@ -239,7 +251,7 @@ impl Daemon {
                     }
                     Ok((stream, _)) => {
                         let context = Arc::clone(&self.context);
-                        connections.spawn(async move { connection::serve(stream, &context).await });
+                        connections.spawn(connection::serve(stream, context));
                     }
                     Err(error) => {
                         tracing::warn!(%error, "cannot accept a client");

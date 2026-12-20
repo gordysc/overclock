@@ -49,6 +49,8 @@ tauri-build = "2.8"
 thiserror = "2.0"
 # Asynchronous IO. Each member selects the features that it needs.
 tokio = "1.54"
+# Cancellation and task tools for Tokio. The features select the rest.
+tokio-util = "0.7"
 # Records events with fields. A subscriber in the executable decides where they go.
 tracing = "0.1"
 # Writes the events as text. `fmt` is the text format.
