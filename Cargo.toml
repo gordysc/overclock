@@ -1,23 +1,40 @@
+# The workspace root. A workspace builds several crates with one Cargo.lock and one target directory.
 [workspace]
+# Resolver 3 is the edition 2024 default. It must be named here because a root without a
+# [package] has no edition to infer it from. It avoids dependencies that need a newer Rust.
 resolver = "3"
 members = ["crates/*", "apps/desktop/src-tauri"]
 # Plain cargo commands stay headless. Select the desktop with `-p overclock-desktop`.
 default-members = ["crates/*"]
 
+# Member crates inherit each of these keys with `<key>.workspace = true`.
 [workspace.package]
 version = "0.1.0"
+# The edition selects the language dialect. It does not limit which crates can be used together.
 edition = "2024"
+# The oldest Rust release that the crates support. rust-toolchain.toml pins the one that builds them.
 rust-version = "1.100"
+# Cargo refuses to upload these crates to crates.io.
 publish = false
 
+# Versions shared by the members. A member opts in with `<name>.workspace = true`.
 [workspace.dependencies]
+# Parses command-line arguments. The `derive` feature generates the parser from a struct.
 clap = { version = "4.6", features = ["derive"] }
+# Hosts the React workbench in a native window that uses the system webview.
 tauri = "2.13"
+# Build script half of Tauri. It prepares the configuration and permissions at compile time.
 tauri-build = "2.8"
 
+# Lints apply to each member that sets `[lints] workspace = true`. CI turns warnings into errors.
 [workspace.lints.rust]
 missing_docs = "warn"
 unsafe_code = "deny"
 
 [workspace.lints.clippy]
-all = "warn"
+# `all` is a group. Its lower priority lets the single lints below override it.
+all = { level = "warn", priority = -1 }
+# `missing_docs` covers public items only. These lints cover private items, errors and panics.
+missing_docs_in_private_items = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"

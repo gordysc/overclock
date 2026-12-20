@@ -1,4 +1,8 @@
+# rustup reads this file and installs the toolchain on the first cargo command.
 [toolchain]
+# An exact version gives every machine and CI the same compiler and lints.
 channel = "1.100.1"
+# `minimal` installs rustc, cargo and the standard library, without the offline documentation.
 profile = "minimal"
+# clippy is the linter and rustfmt is the formatter. The minimal profile omits both.
 components = ["clippy", "rustfmt"]
