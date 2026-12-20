@@ -1,0 +1,1 @@
+{"schema": "worker", "major": 1, "sequence": 7, "event": {"type": "finished", "generation": 2, "session": {"capture_id": "cap_01"}, "outcome": "complete", "start": {"monotonic": "81000000000", "utc": "1790000000000000000", "uncertainty_ns": 1200}, "end": {"monotonic": "81000000000", "utc": "1790000000000000000", "uncertainty_ns": 1200}}}

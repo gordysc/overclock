@@ -24,6 +24,7 @@ macro_rules! text_type {
         #[derive(
             Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
         )]
+        #[cfg_attr(test, derive(specta::Type), specta(type = String))]
         #[serde(try_from = "String")]
         pub struct $name(String);
 
@@ -88,6 +89,10 @@ text_type!(
 text_type!(
     /// Names a capture.
     CaptureId
+);
+text_type!(
+    /// Names a subscription of one connection.
+    SubscriptionId
 );
 text_type!(
     /// Names one run of the engine. A restarted engine has a new ID.

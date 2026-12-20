@@ -1,9 +1,9 @@
 //! The steps between a frame payload and a checked message. Every schema uses them.
 
-use std::str;
+use std::{fmt, str};
 
-use serde::de::{DeserializeOwned, IgnoredAny};
-use serde::{Deserialize, Serialize};
+use serde::de::{self, DeserializeOwned, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
@@ -108,7 +108,6 @@ impl DecodeFailure {
 /// The fields that every major version of every schema has.
 ///
 /// `'a` is the lifetime of the payload, which the raw fields borrow.
-#[derive(Deserialize)]
 struct Header<'a> {
     /// The name of the schema.
     schema: String,
@@ -116,11 +115,104 @@ struct Header<'a> {
     major: u32,
     /// The request ID as JSON text. Any JSON value is possible, because another major version can
     /// change it. A [`Value`] refuses some of them, for example `1e999`, before the version check.
-    #[serde(borrow)]
     request_id: Option<&'a RawValue>,
     /// The sequence, with the same rule.
-    #[serde(borrow)]
     sequence: Option<&'a RawValue>,
+}
+
+// Derived code reads each key as a string. It fails on an unknown key with an unpaired surrogate,
+// which must not stop the version check.
+impl<'de> Deserialize<'de> for Header<'de> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(HeaderVisitor)
+    }
+}
+
+/// Collects the header fields and skips the others.
+struct HeaderVisitor;
+
+impl<'de> Visitor<'de> for HeaderVisitor {
+    type Value = Header<'de>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a message header")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut access: A) -> Result<Self::Value, A::Error> {
+        let [mut schema, mut major, mut request_id, mut sequence] = [None; 4];
+        while let Some(key) = access.next_key()? {
+            let field = match key {
+                HeaderKey::Schema => &mut schema,
+                HeaderKey::Major => &mut major,
+                HeaderKey::RequestId => &mut request_id,
+                HeaderKey::Sequence => &mut sequence,
+                HeaderKey::Other => {
+                    access.next_value::<IgnoredAny>()?;
+                    continue;
+                }
+            };
+            if field.replace(access.next_value()?).is_some() {
+                return Err(de::Error::custom("a header field occurs two times"));
+            }
+        }
+        Ok(Header {
+            schema: required("schema", schema)?,
+            major: required("major", major)?,
+            request_id,
+            sequence,
+        })
+    }
+}
+
+/// Decodes a header field that must be present.
+fn required<T: DeserializeOwned, E: de::Error>(
+    name: &'static str,
+    field: Option<&RawValue>,
+) -> Result<T, E> {
+    let json = field.ok_or_else(|| E::missing_field(name))?;
+    serde_json::from_str(json.get()).map_err(|error| E::custom(format_args!("{name}: {error}")))
+}
+
+/// The name of a field in the outer object.
+enum HeaderKey {
+    /// `schema`.
+    Schema,
+    /// `major`.
+    Major,
+    /// `request_id`.
+    RequestId,
+    /// `sequence`.
+    Sequence,
+    /// A name that is not part of the header.
+    Other,
+}
+
+impl<'de> Deserialize<'de> for HeaderKey {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // `serde_json` accepts an unpaired surrogate when the caller asks for bytes.
+        deserializer.deserialize_bytes(HeaderKeyVisitor)
+    }
+}
+
+/// Compares a key with the names of the header fields.
+struct HeaderKeyVisitor;
+
+impl Visitor<'_> for HeaderKeyVisitor {
+    type Value = HeaderKey;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a field name")
+    }
+
+    fn visit_bytes<E>(self, name: &[u8]) -> Result<HeaderKey, E> {
+        Ok(match name {
+            b"schema" => HeaderKey::Schema,
+            b"major" => HeaderKey::Major,
+            b"request_id" => HeaderKey::RequestId,
+            b"sequence" => HeaderKey::Sequence,
+            _ => HeaderKey::Other,
+        })
+    }
 }
 
 /// An envelope together with its header.

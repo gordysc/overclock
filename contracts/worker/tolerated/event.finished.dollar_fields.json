@@ -1,0 +1,34 @@
+{
+  "schema": "worker",
+  "major": 1,
+  "sequence": 7,
+  "request_id": "req-3",
+  "event": {
+    "$id": "1",
+    "$later": {
+      "$ref": "2"
+    },
+    "type": "finished",
+    "generation": 2,
+    "session": {
+      "$later": 1,
+      "kind": "capture",
+      "capture_id": "cap_01",
+      "$id": 2
+    },
+    "outcome": "complete",
+    "start": {
+      "monotonic": "81000000000",
+      "utc": "1790000000000000000",
+      "uncertainty_ns": 1200
+    },
+    "end": {
+      "monotonic": "96000000000",
+      "utc": "1790000015000000000",
+      "uncertainty_ns": 1200
+    },
+    "events_lost": 0,
+    "$type": "later"
+  },
+  "$later": 1
+}
