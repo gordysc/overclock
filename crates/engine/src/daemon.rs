@@ -5,10 +5,12 @@ mod activity;
 mod connection;
 mod endpoint;
 pub mod jobs;
+pub mod registry;
 pub mod requests;
 mod session;
 #[cfg(test)]
 mod tests;
+pub mod topics;
 
 use std::collections::BTreeSet;
 use std::io;
@@ -30,6 +32,7 @@ use self::activity::Activity;
 use self::connection::Context;
 use self::endpoint::Endpoint;
 use self::jobs::Jobs;
+use self::registry::Topics;
 use crate::evidence::DataDirectory;
 
 /// The time without activity after which the engine exits.
@@ -116,11 +119,16 @@ pub async fn run(directories: &Directories) -> Result<(), StartError> {
 
     // A start can wait for a lock. A signal ends it there, before the engine has a socket.
     let daemon = tokio::select! {
-        daemon = Daemon::start(directories, Box::new(NoGrants), effective_uid()) => daemon?,
+        daemon = Daemon::start(directories, Box::new(NoGrants), product_topics(), effective_uid()) => daemon?,
         () = &mut stop => return Ok(()),
     };
     daemon.serve(stop).await;
     Ok(())
+}
+
+/// Returns the topics of the product. A new topic is registered here.
+fn product_topics() -> Topics {
+    Topics::default()
 }
 
 /// An engine that holds its locks and listens.
@@ -148,6 +156,7 @@ impl Daemon {
     async fn start(
         directories: &Directories,
         grants: Box<dyn Grants>,
+        topics: Topics,
         owner: u32,
     ) -> Result<Self, StartError> {
         directories.create()?;
@@ -181,6 +190,7 @@ impl Daemon {
             },
             jobs: Jobs::new(activity.clone()),
             activity,
+            topics,
         };
         tracing::info!(engine = %context.instance_id, "the engine started");
         Ok(Self {

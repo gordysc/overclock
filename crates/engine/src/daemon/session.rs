@@ -4,8 +4,8 @@
 //!
 //! 1. Add it to the schema, as `crates/protocol/src/client.rs` describes.
 //! 2. Decide who can use it, in `Caller::permits` in `access.rs`.
-//! 3. Add an arm in `Session::handle` here. Call `Session::start` with a future that gives
-//!    the result. The engine drops the future on a cancellation, at the deadline and when the client
+//! 3. Add an arm in `Session::handle` here. Call `Session::start` with a future that gives an
+//!    [`Answer`]. The engine drops the future on a cancellation, at the deadline and when the client
 //!    leaves. Work that must survive this goes to [`RequestContext::jobs`].
 //!
 //! The two `match` expressions do not compile until steps 2 and 3 are done.
@@ -15,21 +15,38 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use overclock_protocol::client::{
-    ErrorCode, Operation, OperationResult, Outcome, RequestEnvelope, RequestError, ResponseEnvelope,
+    ErrorCode, Operation, OperationResult, Outcome, RequestEnvelope, RequestError,
+    ResponseEnvelope, Subscribe, SubscribeResult,
 };
 use overclock_protocol::frame::{FrameError, MAX_PAYLOAD_BYTES, read_frame, write_frame};
-use overclock_protocol::ids::RequestId;
+use overclock_protocol::ids::{RequestId, SubscriptionId};
 use overclock_protocol::message::{decode, encode};
+use overclock_protocol::sequence::Sequence;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::JoinSet;
-use tokio::time::{Instant, timeout};
+use tokio::time::{Instant, sleep_until, timeout};
 
 use super::access::Caller;
 use super::connection::{
     Close, Context, HANDSHAKE_LIMIT, is_handshake, out_of_order, refuse_payload,
 };
+use super::registry::Topics;
 use super::requests::{InFlight, MAX_REQUESTS, RequestContext, RequestTable, error, finish};
+use super::topics::Updates;
+
+/// The most subscriptions of one connection.
+const MAX_SUBSCRIPTIONS: usize = 16;
+/// The shortest time between two updates of one subscription. It gives four in one second.
+const UPDATE_INTERVAL: Duration = Duration::from_millis(250);
+
+/// The result of a request that succeeded.
+struct Answer {
+    /// What the client gets.
+    result: OperationResult,
+    /// The subscription that starts after the response.
+    subscription: Option<Active>,
+}
 
 /// A response, and what the writer does with it.
 struct Command {
@@ -45,8 +62,36 @@ struct Command {
 enum Action {
     /// Nothing.
     None,
+    /// Starts the updates of a subscription after the response.
+    Start(Active),
+    /// Stops the updates of a subscription before the response.
+    Stop(SubscriptionId),
     /// Ends the connection after the response.
     Close,
+}
+
+/// A subscription in the table of the writer.
+struct Active {
+    /// The ID in each update.
+    id: SubscriptionId,
+    /// The source of the updates.
+    updates: Box<dyn Updates>,
+    /// The sequence of the next update.
+    sequence: Sequence,
+    /// The earliest time of the next update.
+    due: Instant,
+    /// Frees the place of the subscription.
+    _permit: OwnedSemaphorePermit,
+}
+
+/// A free place in the table of subscriptions.
+struct Place {
+    /// The ID of the new subscription.
+    id: SubscriptionId,
+    /// Wakes the writer.
+    wake: Arc<Notify>,
+    /// Frees the place.
+    permit: OwnedSemaphorePermit,
 }
 
 /// The reading side of a connection.
@@ -62,6 +107,12 @@ struct Session {
     /// Takes the responses to the writer. A full queue stops the reader, so a client that does not
     /// read also cannot send more work.
     commands: mpsc::Sender<Command>,
+    /// The free places for subscriptions.
+    places: Arc<Semaphore>,
+    /// The number of the next subscription.
+    next_subscription: u64,
+    /// Wakes the writer when a subscription has an update.
+    wake: Arc<Notify>,
 }
 
 /// Serves an authenticated client until it leaves or breaks a rule.
@@ -72,14 +123,18 @@ pub(super) async fn run(
     context: Arc<Context>,
 ) {
     let (commands, queue) = mpsc::channel(MAX_REQUESTS);
+    let wake = Arc::new(Notify::new());
     let mut session = Session {
         context,
         caller,
         table: RequestTable::default(),
         tasks: JoinSet::new(),
         commands: commands.clone(),
+        places: Arc::new(Semaphore::new(MAX_SUBSCRIPTIONS)),
+        next_subscription: 1,
+        wake: Arc::clone(&wake),
     };
-    let mut writing = pin!(write(writer, queue));
+    let mut writing = pin!(write(writer, queue, wake));
     // Both futures stay at their place until one ends, so no half of a frame is lost.
     let close = tokio::select! {
         close = session.read(&mut reader) => close,
@@ -158,14 +213,18 @@ impl Session {
                 let outcome = Outcome::Result(OperationResult::Cancel);
                 self.respond(id, outcome, Action::None).await
             }
-            Operation::Unsubscribe(_) => {
+            Operation::Unsubscribe(unsubscribe) => {
                 let outcome = Outcome::Result(OperationResult::Unsubscribe);
-                self.respond(id, outcome, Action::None).await
+                let action = Action::Stop(unsubscribe.subscription_id);
+                self.respond(id, outcome, action).await
             }
-            // The engine has no topics yet.
-            Operation::Subscribe(_) => {
-                let message = "the topic, the workspace or the target does not exist";
-                let work = |_request| async { Err(error(ErrorCode::NotFound, message)) };
+            Operation::Subscribe(subscribe) => {
+                let place = self.place();
+                let context = Arc::clone(&self.context);
+                // `place?` runs in the task, so an error is the result of the request.
+                let work = |request| async move {
+                    subscribe_at(place?, subscribe, &context.topics, &request).await
+                };
                 self.start(id, deadline, work).await
             }
         }
@@ -182,7 +241,7 @@ impl Session {
     ) -> Result<(), Close>
     where
         F: FnOnce(RequestContext) -> W,
-        W: Future<Output = Result<OperationResult, RequestError>> + Send + 'static,
+        W: Future<Output = Result<Answer, RequestError>> + Send + 'static,
     {
         let in_flight = match self.table.begin(&request_id) {
             Ok(in_flight) => in_flight,
@@ -196,22 +255,40 @@ impl Session {
         let work = work(RequestContext::new(self.caller.clone(), jobs, token));
         let commands = self.commands.clone();
         self.tasks.spawn(async move {
-            let outcome = match finish(work, &in_flight.token, deadline).await {
-                Ok(result) => Outcome::Result(result),
-                Err(error) => Outcome::Error(error),
+            let (outcome, action) = match finish(work, &in_flight.token, deadline).await {
+                Ok(answer) => {
+                    let action = answer.subscription.map_or(Action::None, Action::Start);
+                    (Outcome::Result(answer.result), action)
+                }
+                Err(error) => (Outcome::Error(error), Action::None),
             };
             let command = Command {
                 response: ResponseEnvelope {
                     request_id,
                     outcome,
                 },
-                action: Action::None,
+                action,
                 _in_flight: Some(in_flight),
             };
             // This fails only when the connection is gone.
             let _ = commands.send(command).await;
         });
         Ok(())
+    }
+
+    /// Takes a place for one more subscription.
+    fn place(&mut self) -> Result<Place, RequestError> {
+        let permit = Arc::clone(&self.places).try_acquire_owned().map_err(|_| {
+            let message = "the connection has too many subscriptions";
+            error(ErrorCode::Overloaded, message)
+        })?;
+        let id = format!("s-{}", self.next_subscription);
+        self.next_subscription += 1;
+        Ok(Place {
+            id: SubscriptionId::new(id).expect("a letter and a number make a valid ID"),
+            wake: Arc::clone(&self.wake),
+            permit,
+        })
     }
 
     /// Sends an outcome that is ready.
@@ -235,18 +312,101 @@ impl Session {
     }
 }
 
-/// Writes all responses of a connection. A client that does not read stops only this function.
+/// Does the work of a `subscribe`.
+async fn subscribe_at(
+    place: Place,
+    subscribe: Subscribe,
+    topics: &Topics,
+    request: &RequestContext,
+) -> Result<Answer, RequestError> {
+    let Place { id, wake, permit } = place;
+    let updates = topics.subscribe(subscribe, request, wake).await?;
+    if !updates.snapshot_fits(&id) {
+        let message = "the state of the topic does not fit in a message";
+        return Err(error(ErrorCode::Internal, message));
+    }
+    let result = SubscribeResult {
+        subscription_id: id.clone(),
+    };
+    Ok(Answer {
+        result: OperationResult::Subscribe(result),
+        subscription: Some(Active {
+            id,
+            updates,
+            sequence: Sequence::MIN,
+            due: Instant::now(),
+            _permit: permit,
+        }),
+    })
+}
+
+/// Writes all responses and updates of a connection.
+///
+/// One task writes everything, so a response always comes before the first update of its
+/// subscription. A client that does not read stops only this function.
 async fn write(
     mut writer: OwnedWriteHalf,
     mut queue: mpsc::Receiver<Command>,
+    wake: Arc<Notify>,
 ) -> Result<(), FrameError> {
-    while let Some(command) = queue.recv().await {
+    let mut active: Vec<Active> = Vec::new();
+    loop {
+        // Responses come first. The clock has a limit for updates, but not for responses.
+        let command = match queue.try_recv() {
+            Ok(command) => Some(command),
+            Err(_) => {
+                let pending = active.iter().enumerate();
+                let pending = pending.filter(|(_, each)| each.updates.is_pending());
+                // The lowest time belongs to the subscription that waited longest.
+                let next = pending.min_by_key(|(_, each)| each.due);
+                match next.map(|(index, each)| (index, each.due)) {
+                    Some((index, due)) if due <= Instant::now() => {
+                        if !active[index].write_update(&mut writer).await? {
+                            active.remove(index);
+                        }
+                        continue;
+                    }
+                    next => {
+                        let due = next.map(|(_, due)| due);
+                        tokio::select! {
+                            command = queue.recv() => command,
+                            () = wake.notified() => continue,
+                            // `select!` evaluates the argument also when the condition is false.
+                            () = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        let Some(command) = command else {
+            return Ok(());
+        };
+        if let Action::Stop(id) = &command.action {
+            active.retain(|each| each.id != *id);
+        }
         write_frame(&mut writer, &encode_response(command.response)).await?;
-        if matches!(command.action, Action::Close) {
-            break;
+        match command.action {
+            Action::Start(subscription) => active.push(subscription),
+            Action::Close => return Ok(()),
+            Action::None | Action::Stop(_) => {}
         }
     }
-    Ok(())
+}
+
+impl Active {
+    /// Writes the update that waits. Returns whether more can follow.
+    async fn write_update(&mut self, writer: &mut OwnedWriteHalf) -> Result<bool, FrameError> {
+        let Some(update) = self.updates.take(&self.id, self.sequence) else {
+            return Ok(true);
+        };
+        write_frame(writer, &update.payload).await?;
+        // The time after the write counts, so a slow write does not bring two updates together.
+        self.due = Instant::now() + UPDATE_INTERVAL;
+        self.sequence = self.sequence.next().expect("2^53 updates take too long");
+        Ok(!update.last)
+    }
 }
 
 /// Encodes a response. One that does not fit in a frame becomes an error.

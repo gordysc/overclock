@@ -124,6 +124,17 @@ An operation is one request of a client that gets one response.
 
 The engine does not compile until steps 2 and 3 are done. It drops the future when the client cancels the request or leaves, and at the deadline. Work that must continue after that, such as a capture, is a job: call `Jobs::accept` as the last step before the response. When the engine stops, a job has 5 seconds to finish. The `RequestContext` of the request has the caller and the jobs.
 
+## Add a topic
+
+A topic is live state that a client can subscribe to. The traits are in `crates/engine/src/daemon/topics.rs`.
+
+1. Write the state as a type, and implement `TopicState` for it. `merge` joins changes that wait for a slow client. Keep only the last value of each key where you can, so that the client gets no gap.
+2. Implement `Topic`. `permits` checks the scope of a grant. `open` finds the workspace and the target, calls `Feed::new` with the first state, and gives the `Publisher` to a job.
+3. In that job, call `Publisher::publish` for each change. End the job when `Publisher::closed` returns or when its token is cancelled.
+4. Register the topic in `product_topics` in `crates/engine/src/daemon.rs`.
+
+The engine shares one feed between all subscribers of the same topic, workspace and target. It also does the limits, the 15 seconds of grace (for at most 64 feeds at a time) and the errors.
+
 ## Change a dependency
 
 Commit the lockfile with the manifest. CI rejects a stale `Cargo.lock`, `pnpm-lock.yaml` or `packages.lock.json`. After you edit `collector/Directory.Packages.props`, run `dotnet restore collector` to update the NuGet lockfiles.

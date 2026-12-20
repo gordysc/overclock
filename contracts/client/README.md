@@ -82,11 +82,17 @@ If the credential is not valid, the engine answers `unauthorized` and closes the
 
 A topic name has 1 to 64 characters from `a-z`, `0-9` and `_`. If the topic, the workspace or the target is unknown, the engine answers `subscribe` with `not_found`. The error is the same for one that exists but is outside the access of the client.
 
+A connection can have 16 subscriptions, and each one counts from its `subscribe`. The next one gets `overloaded` until one ends.
+
 The response to `subscribe` always comes before the first update. The first update is a snapshot, or a gap if the engine cannot send the state.
 
 Each subscription has its own sequence. The first update has sequence 1, and each update that the engine sends adds 1. A gap marker thus has the next sequence, not a range of dropped updates.
 
 **A gap ends the subscription.** It is the last update with that subscription ID. To continue, subscribe again. The new subscription has a new ID and starts at sequence 1. If a sequence is missing, also unsubscribe and then subscribe again.
+
+The engine sends at most four updates of one subscription in a second. Until the next update, it merges the changes. If more than 128 KiB of changes wait for a client, the engine drops them and sends a gap. A client that reads too slowly delays no other client.
+
+After the last subscription of a state ends, the engine continues to watch the state for 15 seconds. A client that connects and subscribes again in this time gets a new snapshot, and the watch has no break.
 
 Each topic defines its `state` and its `changes`. The `rows` in the golden updates are an example for the tests only.
 
