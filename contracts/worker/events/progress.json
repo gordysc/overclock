@@ -1,0 +1,12 @@
+{
+  "schema": "worker",
+  "major": 1,
+  "sequence": 9007199254740991,
+  "event": {
+    "type": "progress",
+    "generation": 9007199254740991,
+    "capture_id": "cap_01",
+    "phase": "draining",
+    "elapsed_ns": 0
+  }
+}

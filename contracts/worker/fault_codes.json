@@ -1,0 +1,13 @@
+[
+  "target_exited",
+  "diagnostics_disabled_or_unavailable",
+  "access_denied",
+  "runtime_unsupported",
+  "session_busy",
+  "incompatible_protocol",
+  "unknown_command",
+  "invalid_command",
+  "generation_mismatch",
+  "timed_out",
+  "internal"
+]

@@ -1,0 +1,10 @@
+{
+  "schema": "worker",
+  "major": 1,
+  "sequence": 7,
+  "event": {
+    "type": "fault",
+    "code": "a_later_code",
+    "message": "m"
+  }
+}

@@ -1,0 +1,1 @@
+{"schema": "worker", "major": 1, "sequence": 7, "event": {"type": "hello", "version": [1, 0], "features": ["clock_drift", "gc_pauses"]}}

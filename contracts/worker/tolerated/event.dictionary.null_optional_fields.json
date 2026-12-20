@@ -1,0 +1,47 @@
+{
+  "schema": "worker",
+  "major": 1,
+  "sequence": 7,
+  "event": {
+    "type": "dictionary",
+    "generation": 2,
+    "capture_id": "cap_01",
+    "frames": [
+      {
+        "id": 0,
+        "method": null,
+        "module": null,
+        "module_version": null,
+        "method_token": null
+      },
+      {
+        "id": 1,
+        "method": "Shop.Größe.Berechne<\"T\">(日本語)",
+        "module": "Shop.dll",
+        "module_version": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+        "method_token": 100663297
+      },
+      {
+        "id": 5,
+        "method": "Main"
+      }
+    ],
+    "stacks": [
+      {
+        "id": 0,
+        "frame": 5,
+        "parent": null
+      },
+      {
+        "id": 1,
+        "parent": 0,
+        "frame": 1
+      },
+      {
+        "id": 7,
+        "parent": 1,
+        "frame": 0
+      }
+    ]
+  }
+}
