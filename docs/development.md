@@ -13,7 +13,7 @@ Overclock builds on Linux x64. The repository holds a Cargo workspace, a React f
 
 The collector and its tests target only `net11.0`. Profiling targets must also run on .NET 11.
 
-The desktop also needs a C toolchain and the WebKitGTK development packages. The headless engine and the collector do not need WebKitGTK.
+The headless engine needs a C compiler, because it builds SQLite from source. The desktop also needs the WebKitGTK development packages. The headless engine and the collector do not need WebKitGTK.
 
 ```sh
 # Ubuntu 24.04

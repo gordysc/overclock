@@ -26,6 +26,8 @@ clap = { version = "4.6", features = ["derive"] }
 getrandom = { version = "0.4", features = ["std"] }
 # The messages, paths and locks that the crates share.
 overclock-protocol = { path = "crates/protocol" }
+# The SQLite client. `bundled` compiles SQLite from C source, so every build has the same version.
+rusqlite = { version = "0.44", features = ["bundled"] }
 # Safe functions for system calls. `process` has the user ID of the process and signals.
 rustix = { version = "1.1", features = ["process"] }
 # Converts Rust types to and from data formats. `derive` generates the conversions from a type.
