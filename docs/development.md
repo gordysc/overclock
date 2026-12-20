@@ -114,6 +114,16 @@ cargo test --locked -p overclock-protocol --lib -- --ignored regenerate_bindings
 
 `cargo test --locked` fails when the committed file is not current. [Specta](https://github.com/specta-rs/specta) generates the file. `pnpm --dir apps/desktop check` makes sure that the types accept the messages in [`contracts/client`](../contracts/client/README.md). Import each new golden message in `client-bindings.typecheck.ts`.
 
+## Add an operation
+
+An operation is one request of a client that gets one response.
+
+1. Add it to `Operation` and `OperationResult` in `crates/protocol/src/client.rs`, and document it in [`contracts/client`](../contracts/client/README.md) with golden messages. Then [write the TypeScript types again](#change-the-client-schema).
+2. Decide who can use it, in `Caller::permits` in `crates/engine/src/daemon/access.rs`. Check the scope of a grant in the operation itself.
+3. Add an arm to `Session::handle` in `crates/engine/src/daemon/session.rs`. Call `Session::start` with a future that does the work.
+
+The engine does not compile until steps 2 and 3 are done. It drops the future when the client cancels the request or leaves, and at the deadline. Work that must continue after that, such as a capture, is a job: call `Jobs::accept` as the last step before the response. When the engine stops, a job has 5 seconds to finish. The `RequestContext` of the request has the caller and the jobs.
+
 ## Change a dependency
 
 Commit the lockfile with the manifest. CI rejects a stale `Cargo.lock`, `pnpm-lock.yaml` or `packages.lock.json`. After you edit `collector/Directory.Packages.props`, run `dotnet restore collector` to update the NuGet lockfiles.

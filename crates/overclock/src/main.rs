@@ -69,8 +69,10 @@ fn run_daemon(args: DaemonArgs) -> Result<(), Box<dyn Error>> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(daemon::run(&directories))?;
-    Ok(())
+    let result = runtime.block_on(daemon::run(&directories));
+    // A normal drop waits for work that blocks a thread, and that work can take forever.
+    runtime.shutdown_background();
+    Ok(result?)
 }
 
 /// Joins an error and its causes in one line.

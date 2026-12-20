@@ -1,10 +1,10 @@
-//! One client: the handshake and then its requests.
+//! One client: the handshake, and the context that all connections share.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use overclock_protocol::client::{
-    ErrorCode, HelloResult, Operation, OperationResult, Outcome, RequestEnvelope, RequestError,
-    ResponseEnvelope,
+    ErrorCode, HelloResult, Operation, OperationResult, Outcome, RequestEnvelope, ResponseEnvelope,
 };
 use overclock_protocol::frame::{read_frame, write_frame};
 use overclock_protocol::ids::{EngineInstanceId, RequestId};
@@ -16,9 +16,12 @@ use tokio::time::timeout;
 
 use super::access::{Caller, Credentials};
 use super::activity::{Activity, ActivityGuard};
+use super::jobs::Jobs;
+use super::requests::error;
+use super::session;
 
-/// The time that a client has for the complete handshake.
-const HANDSHAKE_LIMIT: Duration = Duration::from_secs(5);
+/// The time that a client has for the complete handshake, and for the last response.
+pub(super) const HANDSHAKE_LIMIT: Duration = Duration::from_secs(5);
 
 /// What all connections of one engine share.
 pub(super) struct Context {
@@ -30,10 +33,12 @@ pub(super) struct Context {
     pub(super) credentials: Credentials,
     /// Each authenticated client keeps the engine running.
     pub(super) activity: Activity,
+    /// The work that outlives a client.
+    pub(super) jobs: Jobs,
 }
 
 /// The reason to end a connection.
-enum Close {
+pub(super) enum Close {
     /// The client left, or sent something that has no request ID to answer.
     Silent,
     /// The client gets this response first.
@@ -41,17 +46,17 @@ enum Close {
 }
 
 /// Serves one client until it leaves or breaks a rule. The connection closes when this returns.
-pub(super) async fn serve(stream: UnixStream, context: &Context) {
+pub(super) async fn serve(stream: UnixStream, context: Arc<Context>) {
     let (mut reader, mut writer) = stream.into_split();
-    let handshake = handshake(&mut reader, &mut writer, context);
+    let handshake = handshake(&mut reader, &mut writer, &context);
     // One limit covers all steps. A client cannot get more time with a slow first step.
     let close = match timeout(HANDSHAKE_LIMIT, handshake).await {
         Err(_) => Close::Silent,
         Ok(Err(close)) => close,
-        // `_active` drops at the end of this arm, after the last request.
+        // `_active` drops after the last request, because `return` leaves the scope.
         Ok(Ok((caller, _active))) => {
             tracing::info!(%caller, "a client authenticated");
-            answer_requests(&mut reader, &mut writer, &caller).await
+            return session::run(reader, writer, caller, context).await;
         }
     };
     if let Close::After(response) = close {
@@ -101,59 +106,8 @@ async fn handshake(
     Ok((caller, active))
 }
 
-/// Answers the requests of an authenticated client, and returns the reason to close.
-async fn answer_requests(
-    reader: &mut OwnedReadHalf,
-    writer: &mut OwnedWriteHalf,
-    caller: &Caller,
-) -> Close {
-    loop {
-        let Ok(Some(payload)) = read_frame(reader).await else {
-            return Close::Silent;
-        };
-        let response = match decode::<RequestEnvelope>(&payload) {
-            Ok(request) if is_handshake(&request.operation) => return out_of_order(request),
-            Ok(request) => ResponseEnvelope {
-                outcome: answer(&request.operation, caller),
-                request_id: request.request_id,
-            },
-            // A rejected message does not damage the stream, so the connection goes on.
-            Err(error) => match refuse_payload(error) {
-                Close::After(response) => response,
-                Close::Silent => return Close::Silent,
-            },
-        };
-        if let Err(close) = send(writer, &response).await {
-            return close;
-        }
-    }
-}
-
-/// Does the work of one request.
-fn answer(operation: &Operation, caller: &Caller) -> Outcome {
-    if !caller.permits(operation) {
-        return failure(
-            ErrorCode::Unauthorized,
-            "the credential does not permit this operation",
-        );
-    }
-    match operation {
-        Operation::Hello(_) | Operation::Authenticate(_) => {
-            failure(ErrorCode::InvalidRequest, OUT_OF_ORDER)
-        }
-        // The engine has no topics yet.
-        Operation::Subscribe(_) => failure(
-            ErrorCode::NotFound,
-            "the topic, the workspace or the target does not exist",
-        ),
-        Operation::Unsubscribe(_) => Outcome::Result(OperationResult::Unsubscribe),
-        // Each request ends before the engine reads the next one, so nothing is left to cancel.
-        Operation::Cancel(_) => Outcome::Result(OperationResult::Cancel),
-    }
-}
-
 /// Tells whether the operation is a step of the handshake.
-fn is_handshake(operation: &Operation) -> bool {
+pub(super) fn is_handshake(operation: &Operation) -> bool {
     matches!(operation, Operation::Hello(_) | Operation::Authenticate(_))
 }
 
@@ -163,7 +117,7 @@ const INCOMPATIBLE: &str = "the major version of the client is not compatible wi
 const OUT_OF_ORDER: &str = "a client sends hello first, authenticate second, and each one time";
 
 /// Refuses a request that breaks the order of the handshake.
-fn out_of_order(request: RequestEnvelope) -> Close {
+pub(super) fn out_of_order(request: RequestEnvelope) -> Close {
     let (code, message) = if is_handshake(&request.operation) {
         (ErrorCode::InvalidRequest, OUT_OF_ORDER)
     } else {
@@ -177,13 +131,13 @@ fn out_of_order(request: RequestEnvelope) -> Close {
 
 /// Refuses a payload that is not a request.
 ///
-/// The text of `error` can repeat values from the payload, so the response has a fixed text for each
+/// The text of `refused` can repeat values from the payload, so the response has a fixed text for each
 /// kind of failure.
-fn refuse_payload(error: DecodeError) -> Close {
-    let Some(request_id) = error.request_id else {
+pub(super) fn refuse_payload(refused: DecodeError) -> Close {
+    let Some(request_id) = refused.request_id else {
         return Close::Silent;
     };
-    let (code, message) = match error.reason {
+    let (code, message) = match refused.reason {
         DecodeFailure::UnsupportedMajor(_) => (ErrorCode::IncompatibleVersion, INCOMPATIBLE),
         DecodeFailure::UnknownType(_) => (
             ErrorCode::UnknownOperation,
@@ -226,18 +180,9 @@ fn success(request_id: RequestId, result: OperationResult) -> ResponseEnvelope {
 
 /// Builds an error response after which the connection closes.
 fn refuse(request_id: RequestId, code: ErrorCode, message: &str) -> Close {
-    let outcome = failure(code, message);
+    let outcome = Outcome::Error(error(code, message));
     Close::After(ResponseEnvelope {
         request_id,
         outcome,
-    })
-}
-
-/// Builds the outcome of a request that failed.
-fn failure(code: ErrorCode, message: &str) -> Outcome {
-    Outcome::Error(RequestError {
-        code,
-        message: message.to_owned(),
-        retry_after_ms: None,
     })
 }

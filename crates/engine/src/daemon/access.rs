@@ -7,7 +7,7 @@ use overclock_protocol::ids::{GrantId, Secret};
 
 /// The identity of a connection. It comes from the credential and never changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Caller {
+pub enum Caller {
     /// The desktop or the CLI of the local user.
     Management,
     /// An agent that has a grant.
@@ -19,7 +19,7 @@ impl Caller {
     ///
     /// The `match` names every operation. A new one does not compile before somebody decides who can
     /// use it. The scope of a grant is a separate check in each operation.
-    pub(super) fn permits(&self, operation: &Operation) -> bool {
+    pub(crate) fn permits(&self, operation: &Operation) -> bool {
         match operation {
             // A connection uses these before it has a caller.
             Operation::Hello(_) | Operation::Authenticate(_) => false,
