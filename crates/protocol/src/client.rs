@@ -6,7 +6,10 @@
 use serde::de::{DeserializeOwned, Error};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::ids::{EngineInstanceId, RequestId, SubscriptionId, UnknownCode};
+use crate::ids::{
+    EngineInstanceId, GrantId, RequestId, Secret, SubscriptionId, TargetId, TopicName, UnknownCode,
+    WorkspaceId,
+};
 use crate::message::{Envelope, InvalidMessageError};
 use crate::sequence::Sequence;
 use crate::units::{InvalidNumberError, TimeoutMillis, integer_type};
@@ -41,8 +44,53 @@ pub struct RequestEnvelope {
 pub enum Operation {
     /// Opens the connection with the capabilities of the client. It is the first request.
     Hello(Capabilities),
+    /// Proves which credential the client has. It is the second request.
+    Authenticate(Authenticate),
+    /// Starts the updates of one topic.
+    Subscribe(Subscribe),
+    /// Stops the updates of one subscription.
+    Unsubscribe(Unsubscribe),
     /// Stops the work for one request. It never stops a capture.
     Cancel(Cancel),
+}
+
+/// The credential of the client.
+///
+/// No field states a role. The engine derives the access from the credential that the secret
+/// matches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
+pub struct Authenticate {
+    /// The secret of the credential.
+    pub secret: Secret,
+    /// The grant that the credential belongs to. Absent for the management credential of the local
+    /// user.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    // Without this line, the TypeScript type also has `null`, which a client never sends.
+    #[cfg_attr(test, specta(optional, type = GrantId))]
+    pub grant_id: Option<GrantId>,
+}
+
+/// Names the state to watch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
+pub struct Subscribe {
+    /// The kind of state.
+    pub topic: TopicName,
+    /// The workspace that the state belongs to.
+    pub workspace_id: WorkspaceId,
+    /// The selected target. Absent for a topic about the complete workspace.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, specta(optional, type = TargetId))]
+    pub target_id: Option<TargetId>,
+}
+
+/// Names the subscription to stop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
+pub struct Unsubscribe {
+    /// The subscription to stop. An unknown one, or one that already ended, is not an error.
+    pub subscription_id: SubscriptionId,
 }
 
 /// Names the request to cancel.
@@ -104,6 +152,12 @@ impl<'de> Deserialize<'de> for Outcome {
 pub enum OperationResult {
     /// The identity and the capabilities of the engine.
     Hello(HelloResult),
+    /// The engine accepted the credential.
+    Authenticate,
+    /// The new subscription. Its first update comes after this response.
+    Subscribe(SubscribeResult),
+    /// The subscription has ended.
+    Unsubscribe,
     /// The engine accepted the cancellation. The cancelled request still gets its own response.
     Cancel,
 }
@@ -116,6 +170,14 @@ pub struct HelloResult {
     pub engine_instance_id: EngineInstanceId,
     /// What the engine can do. Each peer calculates the common part.
     pub capabilities: Capabilities,
+}
+
+/// The subscription that the engine started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
+pub struct SubscribeResult {
+    /// The ID in each update of the subscription.
+    pub subscription_id: SubscriptionId,
 }
 
 /// The reason that a request failed.
@@ -150,9 +212,9 @@ pub enum ErrorCode {
     Cancelled,
     /// The engine has too much work. `retry_after_ms` tells when to send the request again.
     Overloaded,
-    /// The client does not have the permission.
+    /// The credential is not valid, or it does not permit the operation.
     Unauthorized,
-    /// The engine does not have the object that the request names.
+    /// The engine does not have the object that the request names, or the client has no access to it.
     NotFound,
     /// The engine has a defect.
     Internal,
@@ -189,7 +251,8 @@ pub enum Update<S, D> {
         /// The changes.
         changes: D,
     },
-    /// The engine dropped updates for a slow client. The client must fetch the state again.
+    /// The engine cannot send every update, for example because the client is slow. This is the last
+    /// update of the subscription. To continue, the client subscribes again and gets a new snapshot.
     Gap,
 }
 

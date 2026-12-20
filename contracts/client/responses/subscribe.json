@@ -1,0 +1,9 @@
+{
+  "schema": "client",
+  "major": 1,
+  "request_id": "r-1",
+  "result": {
+    "type": "subscribe",
+    "subscription_id": "s-1"
+  }
+}

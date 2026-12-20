@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+# Implements the equality of `Secret`.
+subtle.workspace = true
 thiserror.workspace = true
 # `io-util` gives the byte stream traits only, without a runtime.
 tokio = { workspace = true, features = ["io-util"] }

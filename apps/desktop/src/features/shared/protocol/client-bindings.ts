@@ -1,5 +1,21 @@
 // Generated from crates/protocol. Do not edit. To regenerate:
 // cargo test --locked -p overclock-protocol --lib -- --ignored regenerate_bindings
+/**
+ *  The credential of the client.
+ * 
+ *  No field states a role. The engine derives the access from the credential that the secret
+ *  matches.
+ */
+export type Authenticate = {
+	/**  The secret of the credential. */
+	secret: Secret,
+	/**
+	 *  The grant that the credential belongs to. Absent for the management credential of the local
+	 *  user.
+	 */
+	grant_id?: GrantId,
+};
+
 /**  Names the request to cancel. */
 export type Cancel = {
 	/**  The request to cancel. A request that already ended is not an error. */
@@ -31,9 +47,9 @@ export type ErrorCode =
 "cancelled" | 
 /**  The engine has too much work. `retry_after_ms` tells when to send the request again. */
 "overloaded" | 
-/**  The client does not have the permission. */
+/**  The credential is not valid, or it does not permit the operation. */
 "unauthorized" | 
-/**  The engine does not have the object that the request names. */
+/**  The engine does not have the object that the request names, or the client has no access to it. */
 "not_found" | 
 /**  The engine has a defect. */
 "internal" | 
@@ -42,6 +58,9 @@ UnknownCode;
 
 /**  Names an optional part of a schema that both peers must support. */
 export type Feature = string & { readonly __brand: "Feature" };
+
+/**  Names a grant, which is the access that the user gave to one agent. It is not a secret. */
+export type GrantId = string & { readonly __brand: "GrantId" };
 
 /**  The engine that answered. */
 export type HelloResult = {
@@ -57,6 +76,18 @@ export type Operation =
 {
 	type: "hello",
 } & Capabilities | 
+/**  Proves which credential the client has. It is the second request. */
+{
+	type: "authenticate",
+} & Authenticate | 
+/**  Starts the updates of one topic. */
+{
+	type: "subscribe",
+} & Subscribe | 
+/**  Stops the updates of one subscription. */
+{
+	type: "unsubscribe",
+} & Unsubscribe | 
 /**  Stops the work for one request. It never stops a capture. */
 {
 	type: "cancel",
@@ -68,6 +99,14 @@ export type OperationResult =
 {
 	type: "hello",
 } & HelloResult | 
+/**  The engine accepted the credential. */
+{ type: "authenticate" } | 
+/**  The new subscription. Its first update comes after this response. */
+{
+	type: "subscribe",
+} & SubscribeResult | 
+/**  The subscription has ended. */
+{ type: "unsubscribe" } | 
 /**  The engine accepted the cancellation. The cancelled request still gets its own response. */
 { type: "cancel" };
 
@@ -121,11 +160,33 @@ export type ResponseEnvelope = {
 /**  The time in milliseconds to wait before a retry. The maximum is ten minutes. */
 export type RetryAfterMillis = number;
 
+/**  The secret of a credential: 32 random bytes as 64 lowercase hexadecimal characters. */
+export type Secret = string & { readonly __brand: "Secret" };
+
 /**  The position of a message in one direction of a connection. The first message has 1. */
 export type Sequence = number;
 
+/**  Names the state to watch. */
+export type Subscribe = {
+	/**  The kind of state. */
+	topic: TopicName,
+	/**  The workspace that the state belongs to. */
+	workspace_id: WorkspaceId,
+	/**  The selected target. Absent for a topic about the complete workspace. */
+	target_id?: TargetId,
+};
+
+/**  The subscription that the engine started. */
+export type SubscribeResult = {
+	/**  The ID in each update of the subscription. */
+	subscription_id: SubscriptionId,
+};
+
 /**  Names a subscription of one connection. */
 export type SubscriptionId = string & { readonly __brand: "SubscriptionId" };
+
+/**  Names a process that the engine selected. It is never a process ID. */
+export type TargetId = string & { readonly __brand: "TargetId" };
 
 /**
  *  The time in milliseconds that a receiver has to answer, from the moment it has the frame.
@@ -134,8 +195,17 @@ export type SubscriptionId = string & { readonly __brand: "SubscriptionId" };
  */
 export type TimeoutMillis = number;
 
+/**  Names the kind of state that a client can subscribe to. */
+export type TopicName = string & { readonly __brand: "TopicName" };
+
 /**  A code from a peer with a newer minor version. */
 export type UnknownCode = string & { readonly __brand: "UnknownCode" };
+
+/**  Names the subscription to stop. */
+export type Unsubscribe = {
+	/**  The subscription to stop. An unknown one, or one that already ended, is not an error. */
+	subscription_id: SubscriptionId,
+};
 
 /**  A change of the state that a client subscribed to. */
 export type Update<S, D> = 
@@ -147,7 +217,10 @@ state: S } |
 { type: "delta"; 
 /**  The changes. */
 changes: D } | 
-/**  The engine dropped updates for a slow client. The client must fetch the state again. */
+/**
+ *  The engine cannot send every update, for example because the client is slow. This is the last
+ *  update of the subscription. To continue, the client subscribes again and gets a new snapshot.
+ */
 { type: "gap" };
 
 /**  A message from the engine about one subscription. `S` is a full state and `D` is a change of it. */
@@ -159,3 +232,6 @@ export type UpdateEnvelope<S, D> = {
 	/**  The update. */
 	update: Update<S, D>,
 };
+
+/**  Names a workspace that the user created. */
+export type WorkspaceId = string & { readonly __brand: "WorkspaceId" };

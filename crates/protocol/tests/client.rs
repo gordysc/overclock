@@ -6,11 +6,13 @@ use std::fs;
 use std::path::PathBuf;
 
 use overclock_protocol::client::{
-    Cancel, ErrorCode, HelloResult, Operation, OperationResult, Outcome, RequestEnvelope,
-    RequestError, ResponseEnvelope, RetryAfterMillis, Update, UpdateEnvelope, VERSION,
+    Authenticate, Cancel, ErrorCode, HelloResult, Operation, OperationResult, Outcome,
+    RequestEnvelope, RequestError, ResponseEnvelope, RetryAfterMillis, Subscribe, SubscribeResult,
+    Unsubscribe, Update, UpdateEnvelope, VERSION,
 };
 use overclock_protocol::ids::{
-    EngineInstanceId, Feature, InvalidTextError, RequestId, SubscriptionId, UnknownCode,
+    EngineInstanceId, Feature, GrantId, InvalidTextError, RequestId, Secret, SubscriptionId,
+    TargetId, TopicName, UnknownCode, WorkspaceId,
 };
 use overclock_protocol::message::{DecodeError, Envelope, decode, encode};
 use overclock_protocol::sequence::Sequence;
@@ -98,15 +100,48 @@ fn hello_request() -> RequestEnvelope {
     }
 }
 
-/// Returns the message in `responses/hello.json`.
-fn hello_response() -> ResponseEnvelope {
+/// The secret in the fixtures.
+const SECRET: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// Returns a request with the ID and the timeout of the fixtures.
+fn request(operation: Operation) -> RequestEnvelope {
+    RequestEnvelope {
+        operation,
+        ..hello_request()
+    }
+}
+
+/// Returns a request with the secret of the fixtures.
+fn authenticate_request(grant_id: Option<&str>) -> RequestEnvelope {
+    request(Operation::Authenticate(Authenticate {
+        secret: Secret::new(SECRET).unwrap(),
+        grant_id: grant_id.map(|id| GrantId::new(id).unwrap()),
+    }))
+}
+
+/// Returns a request for a topic in the workspace of the fixtures.
+fn subscribe_request(topic: &str, target_id: Option<&str>) -> RequestEnvelope {
+    request(Operation::Subscribe(Subscribe {
+        topic: TopicName::new(topic).unwrap(),
+        workspace_id: WorkspaceId::new("w-1").unwrap(),
+        target_id: target_id.map(|id| TargetId::new(id).unwrap()),
+    }))
+}
+
+/// Returns a response with a result.
+fn result_response(result: OperationResult) -> ResponseEnvelope {
     ResponseEnvelope {
         request_id: request_id("r-1"),
-        outcome: Outcome::Result(OperationResult::Hello(HelloResult {
-            engine_instance_id: EngineInstanceId::new("engine_7").unwrap(),
-            capabilities: capabilities(),
-        })),
+        outcome: Outcome::Result(result),
     }
+}
+
+/// Returns the message in `responses/hello.json`.
+fn hello_response() -> ResponseEnvelope {
+    result_response(OperationResult::Hello(HelloResult {
+        engine_instance_id: EngineInstanceId::new("engine_7").unwrap(),
+        capabilities: capabilities(),
+    }))
 }
 
 /// Returns a response with an error.
@@ -135,9 +170,26 @@ fn golden_requests_round_trip() {
         }),
         ..hello_request()
     };
+    let unsubscribe = request(Operation::Unsubscribe(Unsubscribe {
+        subscription_id: SubscriptionId::new("s-1").unwrap(),
+    }));
     assert_golden(
         "requests",
-        &[("hello.json", hello_request()), ("cancel.json", cancel)],
+        &[
+            ("hello.json", hello_request()),
+            ("authenticate.json", authenticate_request(None)),
+            (
+                "authenticate_grant.json",
+                authenticate_request(Some("grant_shop_reader")),
+            ),
+            ("subscribe.json", subscribe_request("target_list", None)),
+            (
+                "subscribe_target.json",
+                subscribe_request("live_counters", Some("t-1")),
+            ),
+            ("unsubscribe.json", unsubscribe),
+            ("cancel.json", cancel),
+        ],
     );
 }
 
@@ -147,6 +199,9 @@ fn golden_responses_round_trip() {
         request_id: request_id("r-2"),
         outcome: Outcome::Result(OperationResult::Cancel),
     };
+    let subscribe = result_response(OperationResult::Subscribe(SubscribeResult {
+        subscription_id: SubscriptionId::new("s-1").unwrap(),
+    }));
     let not_found = error_response(
         ErrorCode::NotFound,
         "The capture “Größe” does not exist.",
@@ -166,6 +221,15 @@ fn golden_responses_round_trip() {
         "responses",
         &[
             ("hello.json", hello_response()),
+            (
+                "authenticate.json",
+                result_response(OperationResult::Authenticate),
+            ),
+            ("subscribe.json", subscribe),
+            (
+                "unsubscribe.json",
+                result_response(OperationResult::Unsubscribe),
+            ),
             ("cancel.json", cancel),
             ("error.json", not_found),
             ("error_retry.json", overloaded),
@@ -199,11 +263,14 @@ fn golden_updates_round_trip() {
 #[test]
 fn tolerated_messages_decode() {
     let unknown_field = "request_unknown_field.json";
+    let null_grant = "request_null_grant.json";
     let null_error = "response_null_error.json";
-    assert_covered("tolerated", [unknown_field, null_error]);
+    assert_covered("tolerated", [unknown_field, null_grant, null_error]);
 
     let request = decode(&read(&format!("tolerated/{unknown_field}")));
     assert_eq!(request, Ok(hello_request()));
+    let request = decode(&read(&format!("tolerated/{null_grant}")));
+    assert_eq!(request, Ok(authenticate_request(None)));
     let response = decode(&read(&format!("tolerated/{null_error}")));
     assert_eq!(response, Ok(hello_response()));
 }
@@ -254,6 +321,27 @@ fn a_refused_request_still_has_its_id() {
         let error = refuse::<RequestEnvelope>(&read(path));
 
         assert_eq!(error.request_id, Some(request_id("r-1")), "{path}");
+    }
+}
+
+#[test]
+fn no_text_for_a_person_shows_a_secret() {
+    // The fixtures with a refused secret have the first part of this one, also in upper case.
+    let canary = &SECRET[..8];
+    let assert_hidden = |text: String| {
+        let hidden = !text.to_lowercase().contains(canary);
+        assert!(hidden, "the text shows the secret: {text}");
+    };
+
+    let request = authenticate_request(None);
+    // `{:#?}` is a separate layout of the same `Debug` code.
+    assert_hidden(format!("{request:?} {request:#?}"));
+
+    for name in ["request_secret_short", "request_secret_upper_case"] {
+        let payload = read(&format!("rejected/invalid_body/{name}.json"));
+        assert!(json(&payload).to_string().to_lowercase().contains(canary));
+        let error = refuse::<RequestEnvelope>(&payload);
+        assert_hidden(format!("{error} {error:?}"));
     }
 }
 
