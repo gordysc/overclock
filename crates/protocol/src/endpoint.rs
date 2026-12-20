@@ -143,6 +143,21 @@ impl Directories {
         create_private(&self.data, effective_uid())
     }
 
+    /// Returns the directory for the files of the engine that runs now.
+    pub(crate) fn runtime(&self) -> &Path {
+        &self.runtime
+    }
+
+    /// Returns the path of the lock that a client holds while it starts an engine.
+    pub(crate) fn startup_lock(&self) -> PathBuf {
+        self.runtime.join("startup.lock")
+    }
+
+    /// Returns the path of the log of an engine that a client started.
+    pub(crate) fn log(&self) -> PathBuf {
+        self.runtime.join("engine.log")
+    }
+
     /// Returns the directory for data that must survive a restart.
     pub fn data(&self) -> &Path {
         &self.data

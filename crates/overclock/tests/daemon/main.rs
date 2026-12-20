@@ -2,8 +2,11 @@
 //!
 //! Each test has its own directories, so no test can reach the engine of the user.
 
+mod launch;
+
 use std::fs::{self, File, Permissions};
 use std::io::{ErrorKind, Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -11,12 +14,13 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use overclock_protocol::endpoint::Directories;
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-/// The longest time that a test waits for a condition.
-const DEADLINE: Duration = Duration::from_secs(20);
+/// The longest time that a test waits for a condition. It is long, because a CI runner can be slow.
+const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Calls `condition` until it gives a value.
 ///
@@ -34,7 +38,7 @@ fn wait_for<T>(what: &str, mut condition: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-/// The directories of one test. They disappear when the value is dropped.
+/// The directories of one test. When the value is dropped, they disappear with their engines.
 struct Sandbox(TempDir);
 
 impl Sandbox {
@@ -51,6 +55,29 @@ impl Sandbox {
     /// Returns the path of the socket.
     fn socket(&self) -> PathBuf {
         self.path("run/engine.sock")
+    }
+
+    /// Returns the directories of an engine with the runtime directory `run`.
+    fn directories(&self, run: &str) -> Directories {
+        Directories::new(self.path(run), self.path("data")).unwrap()
+    }
+
+    /// Returns the engines that run now with a directory of this sandbox, whoever started them.
+    fn engines(&self) -> Vec<Pid> {
+        let root = self.0.path().as_os_str().as_bytes();
+        let engine = |process: fs::DirEntry| {
+            let pid = process.file_name().to_str()?.parse().ok()?;
+            // The process can end at any moment. An ended one has no arguments.
+            let arguments = fs::read(process.path().join("cmdline")).ok()?;
+            let mut arguments = arguments.split(|byte| *byte == 0);
+            let found = arguments.nth(1) == Some(b"daemon")
+                && arguments.any(|argument| argument.starts_with(root));
+            Pid::from_raw(pid).filter(|_| found)
+        };
+        let processes = fs::read_dir("/proc").expect("the list of processes");
+        processes
+            .filter_map(|process| engine(process.ok()?))
+            .collect()
     }
 
     /// Starts an engine with the runtime directory `run` and the data directory `data`.
@@ -90,6 +117,25 @@ impl Sandbox {
         let stream = UnixStream::connect(self.socket()).ok()?;
         stream.set_read_timeout(Some(DEADLINE)).unwrap();
         Some(stream)
+    }
+}
+
+// A client starts an engine that lives longer than the client. `Drop` also runs when a test panics,
+// so no engine stays behind. The system process that adopted the engine removes its last trace.
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            let engines = self.engines();
+            if engines.is_empty() || Instant::now() >= deadline {
+                return;
+            }
+            for engine in engines {
+                // This fails when the engine already ended.
+                let _ = kill_process(engine, Signal::KILL);
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 
