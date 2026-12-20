@@ -71,6 +71,16 @@ dotnet test --solution collector/Overclock.Collector.slnx
 
 Cargo commands without `-p` or `--workspace` cover the headless crates only. `scripts/check-headless.sh` builds those crates and fails if their dependencies include Tauri or a webview.
 
+## Change the client schema
+
+The desktop uses TypeScript types that come from `crates/protocol/src/client.rs`. After you change a type of the client schema, write the file again and commit it:
+
+```sh
+cargo test --locked -p overclock-protocol --lib -- --ignored regenerate_bindings
+```
+
+`cargo test --locked` fails when the committed file is not current. [Specta](https://github.com/specta-rs/specta) generates the file. `pnpm --dir apps/desktop typecheck` makes sure that the types accept the messages in [`contracts/client`](../contracts/client/README.md). Import each new golden message in `client-bindings.typecheck.ts`.
+
 ## Change a dependency
 
 Commit the lockfile with the manifest. CI rejects a stale `Cargo.lock`, `pnpm-lock.yaml` or `packages.lock.json`. After you edit `collector/Directory.Packages.props`, run `dotnet restore collector` to update the NuGet lockfiles.

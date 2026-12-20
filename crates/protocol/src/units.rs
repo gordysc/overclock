@@ -37,6 +37,7 @@ macro_rules! integer_type {
         #[derive(
             Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
         )]
+        #[cfg_attr(test, derive(specta::Type), specta(type = specta_typescript::Number))]
         #[serde(try_from = "u64")]
         pub struct $name(u64);
 
@@ -124,6 +125,7 @@ macro_rules! time_type {
         #[derive(
             Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
         )]
+        #[cfg_attr(test, derive(specta::Type))]
         #[serde(try_from = "String", into = "String")]
         pub struct $name(i64);
 

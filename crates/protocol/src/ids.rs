@@ -24,6 +24,7 @@ macro_rules! text_type {
         #[derive(
             Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
         )]
+        #[cfg_attr(test, derive(specta::Type), specta(type = String))]
         #[serde(try_from = "String")]
         pub struct $name(String);
 

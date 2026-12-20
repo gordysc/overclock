@@ -3,6 +3,8 @@
 //! `contracts/README.md` describes the wire contract for an implementation in any language. The
 //! modules other than [`client`] and [`worker`] hold the parts that every schema shares.
 
+#[cfg(test)]
+mod bindings;
 pub mod client;
 pub mod frame;
 pub mod ids;

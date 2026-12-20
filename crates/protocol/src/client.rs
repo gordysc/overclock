@@ -1,7 +1,7 @@
 //! The schema between a client and the engine: requests, responses and subscription updates.
 //!
 //! To add an operation, add a variant and a fixture in `contracts/client` for the request and for
-//! the result.
+//! the result. Then regenerate the TypeScript bindings, as `docs/development.md` describes.
 
 use serde::de::{DeserializeOwned, Error};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -24,6 +24,7 @@ integer_type!(
 
 /// A message from a client to the engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 pub struct RequestEnvelope {
     /// The ID of this request. The client selects a new one for each request.
     pub request_id: RequestId,
@@ -35,6 +36,7 @@ pub struct RequestEnvelope {
 
 /// What a client can ask. The `type` field holds the variant name in snake case.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Operation {
     /// Opens the connection with the capabilities of the client. It is the first request.
@@ -45,6 +47,7 @@ pub enum Operation {
 
 /// Names the request to cancel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 pub struct Cancel {
     /// The request to cancel. A request that already ended is not an error.
     pub request_id: RequestId,
@@ -52,6 +55,7 @@ pub struct Cancel {
 
 /// The answer of the engine to one request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 pub struct ResponseEnvelope {
     /// The request that this response answers.
     pub request_id: RequestId,
@@ -62,6 +66,7 @@ pub struct ResponseEnvelope {
 
 /// A response has a `result` field or an `error` field, and never both.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     /// The operation succeeded.
@@ -94,6 +99,7 @@ impl<'de> Deserialize<'de> for Outcome {
 
 /// The result of an operation. The `type` field repeats the type of the operation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OperationResult {
     /// The identity and the capabilities of the engine.
@@ -104,6 +110,7 @@ pub enum OperationResult {
 
 /// The engine that answered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 pub struct HelloResult {
     /// This run of the engine. A new ID means that subscriptions and other live state are gone.
     pub engine_instance_id: EngineInstanceId,
@@ -113,6 +120,7 @@ pub struct HelloResult {
 
 /// The reason that a request failed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 pub struct RequestError {
     /// The stable code. Programs use this field only.
     pub code: ErrorCode,
@@ -120,11 +128,14 @@ pub struct RequestError {
     pub message: String,
     /// The time to wait before a retry. Absent when the engine has no estimate.
     #[serde(skip_serializing_if = "Option::is_none")]
+    // Without this line, the TypeScript type also has `null`, which the engine never sends.
+    #[cfg_attr(test, specta(optional, type = RetryAfterMillis))]
     pub retry_after_ms: Option<RetryAfterMillis>,
 }
 
 /// The stable codes of a [`RequestError`]. They are separate from the fault codes of a worker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     /// The client has a major version that the engine cannot read.
@@ -153,6 +164,7 @@ pub enum ErrorCode {
 
 /// A message from the engine about one subscription. `S` is a full state and `D` is a change of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 pub struct UpdateEnvelope<S, D> {
     /// The subscription that the update belongs to.
     pub subscription_id: SubscriptionId,
@@ -164,6 +176,7 @@ pub struct UpdateEnvelope<S, D> {
 
 /// A change of the state that a client subscribed to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Update<S, D> {
     /// The full state. It replaces the state that the client has.

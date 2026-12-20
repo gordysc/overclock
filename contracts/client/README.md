@@ -64,3 +64,7 @@ An error has a `code`, a `message` for a person, and an optional `retry_after_ms
 | `internal` | The engine has a defect. |
 
 A client must accept a code that it does not know, because a later minor version can add one. These codes are separate from the fault codes of a worker.
+
+## TypeScript
+
+`apps/desktop/src/features/shared/protocol/client-bindings.ts` has these messages without the header, because the desktop shell reads the frames. [Development](../../docs/development.md#change-the-client-schema) tells how to regenerate the file.
