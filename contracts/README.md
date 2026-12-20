@@ -5,6 +5,7 @@ This directory is the contract between Overclock processes. Each implementation,
 | Path | Content |
 | --- | --- |
 | `frames/vectors.json` | Byte streams and the result that a frame reader gives for each one. |
+| [`worker/`](worker/README.md) | The messages between the engine and a worker, with fixtures. |
 
 ## Frames
 
@@ -55,6 +56,57 @@ Some integers have a smaller range:
 | Major version, minor version | 0 to 4,294,967,295 |
 
 A parser must keep every bit of a measured value. Some parsers round the last digit in their default mode.
+
+## Messages
+
+A payload is one JSON object in UTF-8 without a byte order mark. Each schema defines its own messages. Every message of every schema has these header fields, which never change:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | String | The name of the schema. |
+| `major` | Integer | The major version of the schema. |
+
+A message can also have `request_id` and `sequence`. Each schema gives their rules.
+
+### Field rules
+
+- The order of the fields in an object has no meaning. A `type` field can come last.
+- Ignore an unknown field. A later minor version can add one.
+- A sender omits an optional field that has no value. It never sends `null`. A receiver accepts `null` in an optional field and reads it as an absent field.
+- `null` in a required field is an error.
+- The same key two times in one object is an error, also in an unknown field. Compare the keys after you decode the escapes.
+- A value of a different JSON type is an error. An array is never a short form of an object, and a number is never a short form of an enum name.
+- An unknown enum value is an error, unless the schema says that the set is open.
+- A string with an unpaired surrogate escape, such as `"\ud800"`, is an error.
+- Objects and arrays can contain each other up to 64 levels. The outer object is level 1. Level 65 is an error, also in an unknown field.
+
+### Decode order
+
+Do the checks in this order and stop at the first failure. Give a message to the rest of the program only after all checks pass.
+
+| Step | Check | Category on failure |
+| --- | --- | --- |
+| 1 | The payload is valid UTF-8 and one JSON object. Check the grammar of the complete payload. Accept all nesting levels and number sizes here. | `malformed_json` |
+| 2 | `schema` and `major` are present and have the correct type. `schema`, `major`, `request_id` and `sequence` do not occur two times. | `invalid_header` |
+| 3 | `schema` is the expected schema. | `wrong_schema` |
+| 4 | `major` is a supported version. | `unsupported_major` |
+| 5 | The complete payload has no repeated key, no number out of range, no unpaired surrogate and not too many levels. | `invalid_body` |
+| 6 | The `type` of the message is known. This check is only for a `type` that is a string. | `unknown_type` |
+| 7 | Every field obeys its type and range. | `invalid_body` |
+| 8 | The fields agree with each other. Each schema lists these rules. | `invalid_message` |
+
+Steps 3 and 4 come before all checks of the body, because an incompatible peer can have different rules for it. Such a message always gets `wrong_schema` or `unsupported_major`, even if its body breaks a rule of this version.
+
+### Rejected messages
+
+A rejected message does not damage the stream. The next frame is readable.
+
+From step 3, the error also gives the `request_id` and the `sequence` of the message. Each one is present only if its field has a valid value for this version. A failure in step 1 or 2 gives neither.
+
+- Use the request ID to answer the sender.
+- Give the sequence to the sequence check. If you do not, the next message seems to follow a gap.
+
+The text of an error can contain values from the message. Do not write it to a log without a check for private data.
 
 ## Versions and features
 

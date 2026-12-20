@@ -1,0 +1,1 @@
+{"schema": "worker", "major": 1, "sequence": 7, "event": {"type": "progress", "generation": 2, "capture_id": "\u00e9", "phase": "draining", "elapsed_ns": 0}}

@@ -1,0 +1,12 @@
+{
+  "schema": "worker",
+  "major": 1,
+  "sequence": 7,
+  "request_id": null,
+  "event": {
+    "type": "fault",
+    "code": "a_later_code",
+    "message": "m",
+    "generation": null
+  }
+}

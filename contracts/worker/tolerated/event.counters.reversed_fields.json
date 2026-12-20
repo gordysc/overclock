@@ -1,0 +1,83 @@
+{
+  "event": {
+    "counters": [
+      {
+        "reading": {
+          "value": 1.75,
+          "validity": "valid"
+        },
+        "unit": "cores",
+        "metric": "process/cpu"
+      },
+      {
+        "reading": {
+          "value": 73400320.5,
+          "validity": "valid"
+        },
+        "unit": "bytes",
+        "metric": "System.Runtime/gc-heap-size"
+      },
+      {
+        "reading": {
+          "value": 31.245270191439438,
+          "validity": "valid"
+        },
+        "unit": "bytes_per_second",
+        "metric": "System.Runtime/alloc-rate"
+      },
+      {
+        "reading": {
+          "value": 0.5,
+          "validity": "valid"
+        },
+        "unit": "count_per_second",
+        "metric": "System.Runtime/exception-count"
+      },
+      {
+        "reading": {
+          "value": 12.5,
+          "validity": "valid"
+        },
+        "unit": "percent",
+        "metric": "System.Runtime/time-in-gc"
+      },
+      {
+        "reading": {
+          "value": 4.25,
+          "validity": "valid"
+        },
+        "unit": "milliseconds",
+        "metric": "http/duration"
+      },
+      {
+        "reading": {
+          "value": -0.5,
+          "validity": "valid"
+        },
+        "unit": "nanoseconds",
+        "metric": "gc/pause"
+      },
+      {
+        "reading": {
+          "validity": "reset"
+        },
+        "unit": "count",
+        "metric": "System.Runtime/gen-0-gc-count"
+      },
+      {
+        "reading": {
+          "validity": "unavailable"
+        },
+        "unit": "count",
+        "metric": "System.Runtime/threadpool-queue-length"
+      }
+    ],
+    "duration_ns": 1000250000,
+    "start": "82000000000",
+    "generation": 2,
+    "type": "counters"
+  },
+  "sequence": 7,
+  "major": 1,
+  "schema": "worker"
+}
