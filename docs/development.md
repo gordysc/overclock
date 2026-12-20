@@ -33,18 +33,20 @@ dotnet build collector
 pnpm --dir apps/desktop install --frozen-lockfile
 ```
 
+The [Makefile](https://github.com/gordysc/overclock/blob/master/Makefile) has short names for the commands on this page. Run `make` to list them. `make dev/setup` runs the three build commands above.
+
 ## Run
 
-| Part | Command |
-| --- | --- |
-| Desktop with hot reload | `pnpm --dir apps/desktop tauri dev` |
-| Frontend in a browser | `pnpm --dir apps/desktop dev` |
-| Command line | `cargo run -- --version` |
-| Collector | `dotnet run --project collector/Overclock.Collector -- --version` |
+| Part | Command | Make target |
+| --- | --- | --- |
+| Desktop with hot reload | `pnpm --dir apps/desktop tauri dev` | `make app/run` |
+| Frontend in a browser | `pnpm --dir apps/desktop dev` | `make app/web` |
+| Command line | `cargo run -- --version` | `make cli/run ARGS=--version` |
+| Collector | `dotnet run --project collector/Overclock.Collector -- --version` | `make collector/run ARGS=--version` |
 
 ## Check a change
 
-CI runs these commands on every pull request and on every push to `master`.
+CI runs these commands on every pull request and on every push to `master`. `make check/all` runs all of them and builds the architecture site. `make check/help` lists a target for each part.
 
 ```sh
 # Headless Rust
