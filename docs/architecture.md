@@ -1,6 +1,6 @@
 # Overclock architecture
 
-**Proposed first release** · Local development on Linux x64 first, with Windows and macOS support designed into the process interfaces. The initial targets are same-user CoreCLR applications on .NET 10 and 11. All commands, budgets and interfaces below are proposed unless identified as tested.
+**Proposed first release** · Local development on Linux x64 first, with Windows and macOS support designed into the process interfaces. Overclock targets only same-user CoreCLR applications running on .NET 11. All commands, budgets and interfaces below are proposed unless identified as tested.
 
 ## The investigation this should make easy
 
@@ -37,7 +37,7 @@ The reference is [OpenIDEA at 80411cc](https://github.com/l0ng-ai/openidea/tree/
 | Desktop | Tauri 2, Rust 2024, Tokio, Serde, tracing | Small native host, async pipes and process supervision. Keep heavy work outside the webview. |
 | Workbench | React 19, TypeScript, Vite, Zustand, TanStack Virtual, resizable panels, Vitest | Linked time selections, keyboard navigation, virtualized tables and independent tool windows. Use Canvas for dense traces and flame graphs. |
 | Typed desktop interface | Specta and tauri-specta, generated TypeScript checked in CI | One Rust definition for query results and shell commands. Keep native handles and full paths out of webview state. |
-| Profiling | Self-contained .NET 10 worker using DiagnosticsClient and TraceEvent | Use the runtime's diagnostics implementation and symbol handling. Isolate high-volume decoding and collector failures. |
+| Profiling | Self-contained .NET 11 worker using DiagnosticsClient and TraceEvent | Use the runtime's diagnostics implementation and symbol handling. Isolate high-volume decoding and collector failures. |
 | Local persistence | SQLite via rusqlite with WAL, compressed immutable stack blocks via zstd | A single engine can own writes, range indexes and retention. Bulk samples bypass SQL row insertion. |
 | Agents | Official Rust MCP SDK (rmcp) over stdio | Each client launches a small adapter. All clients share one engine and require no port configuration. |
 
