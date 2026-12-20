@@ -90,6 +90,10 @@ text_type!(
     CaptureId
 );
 text_type!(
+    /// Names a subscription of one connection.
+    SubscriptionId
+);
+text_type!(
     /// Names one run of the engine. A restarted engine has a new ID.
     EngineInstanceId
 );

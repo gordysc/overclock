@@ -1,8 +1,9 @@
 //! Versioned messages between Overclock processes: the engine, its clients and its workers.
 //!
 //! `contracts/README.md` describes the wire contract for an implementation in any language. The
-//! modules other than [`worker`] hold the parts that every schema shares.
+//! modules other than [`client`] and [`worker`] hold the parts that every schema shares.
 
+pub mod client;
 pub mod frame;
 pub mod ids;
 pub mod message;

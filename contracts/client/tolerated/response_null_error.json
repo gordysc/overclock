@@ -1,0 +1,20 @@
+{
+  "schema": "client",
+  "major": 1,
+  "request_id": "r-1",
+  "result": {
+    "type": "hello",
+    "engine_instance_id": "engine_7",
+    "capabilities": {
+      "version": {
+        "major": 1,
+        "minor": 0
+      },
+      "features": [
+        "paging",
+        "traces"
+      ]
+    }
+  },
+  "error": null
+}

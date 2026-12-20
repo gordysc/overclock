@@ -1,0 +1,17 @@
+{
+  "schema": "client",
+  "major": 1,
+  "request_id": "r-1",
+  "timeout_ms": 5000,
+  "operation": {
+    "type": "hello",
+    "version": {
+      "major": 1,
+      "minor": 0
+    },
+    "features": [
+      "paging",
+      "traces"
+    ]
+  }
+}

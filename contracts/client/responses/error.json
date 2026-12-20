@@ -1,0 +1,9 @@
+{
+  "schema": "client",
+  "major": 1,
+  "request_id": "r-1",
+  "error": {
+    "code": "not_found",
+    "message": "The capture “Größe” does not exist."
+  }
+}

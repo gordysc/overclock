@@ -1,0 +1,16 @@
+{
+  "schema": "worker",
+  "major": 1,
+  "sequence": 1,
+  "event": {
+    "type": "hello",
+    "version": {
+      "major": 1,
+      "minor": 0
+    },
+    "features": [
+      "paging",
+      "traces"
+    ]
+  }
+}

@@ -91,6 +91,12 @@ integer_type!(
     MAX_JSON_INTEGER
 );
 integer_type!(
+    /// A position in the UI, in microseconds from the start of the time axis.
+    RelativeMicros,
+    0,
+    MAX_JSON_INTEGER
+);
+integer_type!(
     /// Counts the processes that one target had. A restart starts a new generation.
     TargetGeneration,
     1,
