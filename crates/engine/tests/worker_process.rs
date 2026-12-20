@@ -186,3 +186,17 @@ mod targets {
         assert!(matches!(error, Some(WorkerError::Ended)), "{error:?}");
     }
 }
+
+/// A program that cannot start gives its own error through the public interface.
+#[tokio::test]
+async fn a_worker_that_does_not_start_is_reported() {
+    use overclock_engine::targets::{TargetError, Targets, WorkerCommand, WorkerError};
+    use overclock_protocol::ids::WorkspaceId;
+
+    let missing = WorkerCommand::new("/nonexistent/collector".into(), vec![]);
+    let targets = Targets::new(missing.expect("an absolute path"));
+    let workspace = WorkspaceId::new("w").expect("a valid ID");
+    let result = targets.discover(&workspace).await;
+    let launch = matches!(result, Err(TargetError::Worker(WorkerError::Launch(_))));
+    assert!(launch, "{result:?}");
+}

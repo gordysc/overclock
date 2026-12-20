@@ -12,7 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-# Makes the management secret and the engine instance ID.
+# Makes the management secret, the engine instance ID and the target IDs.
 getrandom.workspace = true
 # IDs, units and worker messages, which the engine stores as they arrive. Also the lock files.
 overclock-protocol.workspace = true
