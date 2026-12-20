@@ -52,6 +52,9 @@ jobs:
           VERSION: "0.22.2"
           SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
         run: |
+          if [[ "$(cargo-deny --version 2>/dev/null || true)" == "cargo-deny $VERSION" ]]; then
+            exit 0
+          fi
           archive="cargo-deny-$VERSION-x86_64-unknown-linux-musl"
           curl -fsSL --retry 3 -o deny.tar.gz "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$archive.tar.gz"
           echo "$SHA256  deny.tar.gz" | sha256sum --check
@@ -125,5 +128,6 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+          skip-lts-prepass: true
       - run: dotnet build collector
       - run: dotnet test --solution collector/Overclock.Collector.slnx --no-build
