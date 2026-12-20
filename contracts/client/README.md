@@ -44,7 +44,18 @@ Targets belong to [#5](https://github.com/gordysc/overclock/issues/5) and eviden
 2. The client sends `authenticate` and waits for the result.
 3. The client sends all other requests, in any order.
 
-The client sends `hello` and `authenticate` one time each. After a request that breaks this order, the engine closes the connection.
+The client sends `hello` and `authenticate` one time each. It has 5 seconds for both, from the moment it connects. After that time, the engine closes the connection without an answer.
+
+The engine answers a request that breaks the order with an error, and then closes the connection:
+
+| Request | Code |
+| --- | --- |
+| `hello` or `authenticate` at the wrong time | `invalid_request` |
+| A different operation before authentication | `unauthorized` |
+
+Each other error before authentication also closes the connection. After authentication, the connection goes on after an error, if the message had a valid request ID. Otherwise the engine closes it without an answer.
+
+The engine closes a connection without an answer in two more cases: 32 clients are already connected, or the engine stops. In the second case, connect again and start with `hello`.
 
 ### Credentials
 

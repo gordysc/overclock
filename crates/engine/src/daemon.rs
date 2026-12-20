@@ -1,23 +1,37 @@
 //! The daemon: one engine for each user, which clients reach through a private socket.
 
+mod access;
+mod activity;
+mod connection;
 mod endpoint;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
+use overclock_protocol::client;
 use overclock_protocol::endpoint::{Directories, DirectoryError, LockFile, effective_uid};
-use overclock_protocol::ids::Secret;
+use overclock_protocol::ids::{EngineInstanceId, Secret};
+use overclock_protocol::version::Capabilities;
+use tokio::net::UnixStream;
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, sleep_until};
 
+use self::access::{Credentials, Grants, NoGrants};
+use self::activity::Activity;
+use self::connection::Context;
 use self::endpoint::Endpoint;
 use crate::evidence::DataDirectory;
 
 /// The time without activity after which the engine exits.
 const IDLE_LIMIT: Duration = Duration::from_secs(120);
+/// The most clients at one time, with the ones that did not authenticate yet.
+const MAX_CONNECTIONS: usize = 32;
 /// The time that a new engine waits for the previous one to finish.
 const ENGINE_LOCK_LIMIT: Duration = Duration::from_secs(10);
 /// The time that a new engine waits for the data directory. After a crash, the operating system
@@ -95,7 +109,7 @@ pub async fn run(directories: &Directories) -> Result<(), StartError> {
 
     // A start can wait for a lock. A signal ends it there, before the engine has a socket.
     let daemon = tokio::select! {
-        daemon = Daemon::start(directories) => daemon?,
+        daemon = Daemon::start(directories, Box::new(NoGrants), effective_uid()) => daemon?,
         () = &mut stop => return Ok(()),
     };
     daemon.serve(stop).await;
@@ -109,6 +123,10 @@ pub async fn run(directories: &Directories) -> Result<(), StartError> {
 struct Daemon {
     /// The socket.
     endpoint: Endpoint,
+    /// What the connections share.
+    context: Arc<Context>,
+    /// The user whose processes can connect.
+    owner: u32,
     /// The permission to write evidence. The store will take it.
     _data: DataDirectory,
     /// Protects the runtime directory.
@@ -117,7 +135,14 @@ struct Daemon {
 
 impl Daemon {
     /// Takes the locks and opens the socket.
-    async fn start(directories: &Directories) -> Result<Self, StartError> {
+    ///
+    /// The product passes its own user ID as `owner`. Tests pass a different one to act as a
+    /// foreign client.
+    async fn start(
+        directories: &Directories,
+        grants: Box<dyn Grants>,
+        owner: u32,
+    ) -> Result<Self, StartError> {
         directories.create()?;
 
         let path = directories.engine_lock();
@@ -133,10 +158,26 @@ impl Daemon {
             .ok_or_else(|| StartError::DataInUse(path.to_owned()))?;
 
         let secret = Secret::from_random(random_bytes()?);
-        let endpoint = Endpoint::open(directories, &secret, effective_uid()).await?;
-        tracing::info!("the engine started");
+        let instance_id = format!("engine_{:032x}", u128::from_le_bytes(random_bytes()?));
+        let endpoint = Endpoint::open(directories, &secret, owner).await?;
+        let context = Context {
+            instance_id: EngineInstanceId::new(instance_id)
+                .expect("the ID has only valid characters"),
+            capabilities: Capabilities {
+                version: client::VERSION,
+                features: BTreeSet::new(),
+            },
+            credentials: Credentials {
+                management: secret,
+                grants,
+            },
+            activity: Activity::new(),
+        };
+        tracing::info!(engine = %context.instance_id, "the engine started");
         Ok(Self {
             endpoint,
+            context: Arc::new(context),
+            owner,
             _data: data,
             _engine_lock: engine_lock,
         })
@@ -144,31 +185,85 @@ impl Daemon {
 
     /// Accepts clients until `stop` ends or the engine is idle. Then it closes everything.
     async fn serve(self, stop: impl Future<Output = ()>) -> StopReason {
-        let reason = self.accept(stop).await;
+        // The set owns the connection tasks. It aborts them when it is dropped.
+        let mut connections = JoinSet::new();
+        let reason = self.accept(stop, &mut connections).await;
         tracing::info!(?reason, "the engine stops");
-        // `self` is dropped here, in the order of its fields.
+
+        // Destructuring takes the fields apart, so that the order is visible here.
+        let Self {
+            endpoint,
+            _data: data,
+            _engine_lock: engine_lock,
+            ..
+        } = self;
+        drop(endpoint);
+        connections.shutdown().await;
+        drop(data);
+        drop(engine_lock);
         reason
     }
 
     /// Accepts clients and returns the reason to stop.
-    async fn accept(&self, stop: impl Future<Output = ()>) -> StopReason {
+    ///
+    /// This loop alone decides about an idle exit, so a new client and the exit cannot overlap.
+    async fn accept(
+        &self,
+        stop: impl Future<Output = ()>,
+        connections: &mut JoinSet<()>,
+    ) -> StopReason {
+        let activity = &self.context.activity;
+        let mut changes = activity.changes();
         let idle = sleep(IDLE_LIMIT);
         tokio::pin!(stop, idle);
         loop {
             tokio::select! {
+                // The branches run in this order when more than one is ready. A change must move the
+                // deadline before the loop looks at it, and a connection that ended must leave the
+                // set before the loop counts it.
+                biased;
                 () = &mut stop => return StopReason::Requested,
+                () = changes.next() => idle.as_mut().reset(Instant::now() + IDLE_LIMIT),
+                Some(ended) = connections.join_next() => {
+                    if let Err(error) = ended {
+                        tracing::error!(%error, "a connection failed");
+                    }
+                }
                 accepted = self.endpoint.listener.accept() => match accepted {
-                    // The engine has no handshake yet, so it closes each connection. A client that
-                    // did not authenticate also does not keep the engine running.
-                    Ok((stream, _)) => drop(stream),
+                    // A stream that does not start a task is dropped here, which closes it.
+                    Ok((stream, _)) if !self.is_owner(&stream) => {
+                        tracing::warn!("refused a client of a different user");
+                    }
+                    Ok(_) if connections.len() >= MAX_CONNECTIONS => {
+                        tracing::warn!("refused a client, because too many are connected");
+                    }
+                    Ok((stream, _)) => {
+                        let context = Arc::clone(&self.context);
+                        connections.spawn(async move { connection::serve(stream, &context).await });
+                    }
                     Err(error) => {
                         tracing::warn!(%error, "cannot accept a client");
                         sleep(ACCEPT_PAUSE).await;
                     }
                 },
-                () = &mut idle => return StopReason::Idle,
+                () = &mut idle => {
+                    if activity.close_if_idle() {
+                        return StopReason::Idle;
+                    }
+                    // Something is active. Its end is a change, which sets the real deadline.
+                    idle.as_mut().reset(Instant::now() + IDLE_LIMIT);
+                }
             }
         }
+    }
+
+    /// Tells whether the process at the other end belongs to the user of this engine.
+    ///
+    /// The operating system gives the user ID, so the client cannot select it.
+    fn is_owner(&self, stream: &UnixStream) -> bool {
+        stream
+            .peer_cred()
+            .is_ok_and(|credentials| credentials.uid() == self.owner)
     }
 }
 
@@ -189,9 +284,9 @@ async fn retry<T>(
     }
 }
 
-/// Returns random bytes from the operating system.
-fn random_bytes() -> Result<[u8; 32], StartError> {
-    let mut bytes = [0; 32];
+/// Returns random bytes from the operating system. `N` is the length, which the caller infers.
+fn random_bytes<const N: usize>() -> Result<[u8; N], StartError> {
+    let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|error| StartError::Io {
         action: "read random bytes".to_owned(),
         source: error.into(),

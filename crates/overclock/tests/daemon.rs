@@ -3,7 +3,7 @@
 //! Each test has its own directories, so no test can reach the engine of the user.
 
 use std::fs::{self, File, Permissions};
-use std::io::Read;
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -12,6 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 /// The longest time that a test waits for a condition.
@@ -128,6 +129,48 @@ impl Drop for Engine {
     }
 }
 
+/// Sends one request and returns the response, or `None` when the engine closed the connection.
+fn ask(stream: &mut UnixStream, operation: &Value) -> Option<Value> {
+    let request = json!({
+        "schema": "client",
+        "major": 1,
+        "request_id": "r-1",
+        "timeout_ms": 1000,
+        "operation": operation,
+    });
+    let payload = request.to_string();
+    let length = u32::try_from(payload.len()).unwrap().to_le_bytes();
+    let frame = [&length[..], payload.as_bytes()].concat();
+    stream.write_all(&frame).unwrap();
+    receive(stream)
+}
+
+/// Receives one payload, or `None` when the engine closed the connection.
+fn receive(stream: &mut UnixStream) -> Option<Value> {
+    let mut length = [0; 4];
+    match stream.read_exact(&mut length) {
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => return None,
+        result => result.expect("a length"),
+    }
+    let mut payload = vec![0; u32::from_le_bytes(length) as usize];
+    stream.read_exact(&mut payload).expect("a payload");
+    Some(serde_json::from_slice(&payload).expect("JSON"))
+}
+
+/// Sends `hello` and returns the engine instance ID.
+fn hello(stream: &mut UnixStream) -> String {
+    let version = json!({ "major": 1, "minor": 0 });
+    let hello = json!({ "type": "hello", "version": version, "features": [] });
+    let response = ask(stream, &hello).expect("an answer");
+    let id = response["result"]["engine_instance_id"].as_str();
+    id.expect("an instance ID").to_owned()
+}
+
+/// Returns the request with the management credential.
+fn management(secret: &str) -> Value {
+    json!({ "type": "authenticate", "secret": secret })
+}
+
 /// Returns the permission bits of a file.
 fn mode(path: &Path) -> u32 {
     fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
@@ -139,6 +182,7 @@ fn a_new_engine_replaces_the_socket_of_a_killed_one() {
     let secret = || fs::read_to_string(sandbox.path("run/management.secret")).unwrap();
     let mut first = sandbox.start();
     let old_secret = secret();
+    let old_id = hello(&mut sandbox.connect().unwrap());
 
     first.child.kill().unwrap();
     first.exit();
@@ -146,7 +190,15 @@ fn a_new_engine_replaces_the_socket_of_a_killed_one() {
     assert!(sandbox.connect().is_none());
 
     let _second = sandbox.start();
-    assert_ne!(secret(), old_secret);
+    let mut stream = sandbox.connect().unwrap();
+    assert_ne!(hello(&mut stream), old_id);
+    let refused = ask(&mut stream, &management(&old_secret)).unwrap();
+    assert_eq!(refused["error"]["code"], "unauthorized");
+
+    let mut stream = sandbox.connect().unwrap();
+    hello(&mut stream);
+    let accepted = ask(&mut stream, &management(&secret())).unwrap();
+    assert_eq!(accepted["result"]["type"], "authenticate");
 }
 
 #[test]
@@ -154,7 +206,10 @@ fn a_signal_to_stop_removes_the_socket_and_frees_the_locks() {
     let sandbox = Sandbox::new();
     for _ in 0..2 {
         let mut engine = sandbox.start();
+        let mut client = sandbox.connect().unwrap();
+        hello(&mut client);
         assert!(engine.terminate().success(), "{}", engine.log());
+        assert_eq!(receive(&mut client), None);
         assert!(!sandbox.socket().exists());
     }
 }
@@ -178,7 +233,7 @@ fn a_second_engine_for_the_same_directory_is_refused() {
         assert_eq!(log.lines().count(), 1, "{log}");
     }
     let mut stream = sandbox.connect().expect("the first engine must still run");
-    assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+    hello(&mut stream);
     assert!(!sandbox.path("run2/engine.sock").exists());
 }
 
@@ -192,6 +247,42 @@ fn no_other_user_can_open_a_file_of_the_engine() {
         for entry in fs::read_dir(sandbox.path(directory)).unwrap() {
             let path = entry.unwrap().path();
             assert_eq!(mode(&path), 0o600, "{}", path.display());
+        }
+    }
+}
+
+#[test]
+fn the_engine_never_shows_a_secret() {
+    let sandbox = Sandbox::new();
+    let mut engine = sandbox.start();
+    let secret = fs::read_to_string(sandbox.path("run/management.secret")).unwrap();
+    let wrong = "0123456789abcdef".repeat(4);
+    for (value, code) in [(&secret, Value::Null), (&wrong, "unauthorized".into())] {
+        let mut stream = sandbox.connect().unwrap();
+        hello(&mut stream);
+        let response = ask(&mut stream, &management(value)).unwrap();
+        assert_eq!(response["error"]["code"], code);
+        assert!(!response.to_string().contains(value.as_str()));
+        if code.is_null() {
+            // A secret in the wrong field reaches the part that names an unknown operation.
+            let misplaced = ask(&mut stream, &json!({ "type": value })).unwrap();
+            assert_eq!(misplaced["error"]["code"], "unknown_operation");
+            assert!(!misplaced.to_string().contains(value.as_str()));
+        }
+    }
+
+    // Linux shows the arguments and the first environment of a process to its user.
+    let process = format!("/proc/{}", engine.child.id());
+    let mut texts = ["cmdline", "environ"]
+        .map(|name| fs::read(format!("{process}/{name}")).unwrap())
+        .to_vec();
+    engine.terminate();
+    texts.push(engine.log().into_bytes());
+    for text in texts {
+        let text = String::from_utf8_lossy(&text);
+        assert!(!text.is_empty());
+        for value in [&secret, &wrong] {
+            assert!(!text.contains(value.as_str()), "{text}");
         }
     }
 }
