@@ -1,0 +1,23 @@
+# cargo-deny checks the licenses, advisories, versions and sources of every Rust dependency.
+# Run `cargo deny --workspace check` from the repository root.
+
+[graph]
+# Overclock targets Linux x64 only. Add a target here when it gains another platform.
+targets = ["x86_64-unknown-linux-gnu"]
+
+[licenses]
+# Review a license before you add it. Its terms apply to the packages that Overclock ships.
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-3-Clause",
+  "MIT",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
+
+[sources]
+# Dependencies come from crates.io only.
+unknown-registry = "deny"
+unknown-git = "deny"
