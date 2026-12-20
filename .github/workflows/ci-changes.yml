@@ -26,6 +26,9 @@ on:
       collector:
         description: Whether the Collector job should run
         value: ${{ jobs.filter.outputs.collector }}
+      integration:
+        description: Whether the Engine with collector job should run
+        value: ${{ jobs.filter.outputs.integration }}
 
 permissions:
   contents: read
@@ -43,6 +46,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       frontend_lockfile: ${{ steps.filter.outputs.frontend_lockfile }}
       collector: ${{ steps.filter.outputs.collector }}
+      integration: ${{ steps.filter.outputs.integration }}
     steps:
       - id: filter
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -56,6 +60,7 @@ jobs:
                 'frontend',
                 'frontend_lockfile',
                 'collector',
+                'integration',
               ]) {
                 core.setOutput(key, value);
               }
@@ -88,6 +93,7 @@ jobs:
               // - Desktop shell includes crates/protocol (update if src-tauri adds another workspace crate).
               // - Frontend typechecks against contracts/client.
               // - Collector tests read contracts/frames and contracts/worker.
+              // - Engine with collector builds both sides and a workload from fixtures.
               const results = {
                 headless:
                   ciChanged ||
@@ -137,6 +143,17 @@ jobs:
                 collector:
                   ciChanged ||
                   any([/^collector\//, /^contracts\//, /^global\.json$/]),
+                integration:
+                  ciChanged ||
+                  any([
+                    /^crates\/(engine|protocol)\//,
+                    /^collector\//,
+                    /^fixtures\//,
+                    /^Cargo\.(toml|lock)$/,
+                    /^rust-toolchain\.toml$/,
+                    /^\.cargo\//,
+                    /^global\.json$/,
+                  ]),
               };
 
               for (const [key, value] of Object.entries(results)) {

@@ -96,12 +96,12 @@ Cargo commands without `-p` or `--workspace` cover the headless crates only. `sc
 
 The collector tests start their own .NET processes and attach to them. [Fixtures](https://github.com/gordysc/overclock/blob/master/fixtures/README.md) explains how to run the same check by hand.
 
-The headless CI job has no .NET, so one engine test with the real collector is ignored by default. Run it after a change to the worker or to `crates/engine/src/targets`. It attaches only to workloads that it starts. If .NET is not in the default location of the system, also set `DOTNET_ROOT`.
+The headless CI job has no .NET, so one engine test with the real collector is ignored by default. The CI job **Engine with collector** runs it with these commands. It attaches only to workloads that it starts. If .NET is not in the default location of the system, also set `DOTNET_ROOT`.
 
 ```sh
 dotnet build collector
 OVERCLOCK_COLLECTOR="$PWD/collector/Overclock.Collector/bin/Debug/net11.0/Overclock.Collector" \
-  cargo test --locked -p overclock-engine --test real_collector -- --ignored
+  cargo test --locked -p overclock-engine --test real_collector -- --include-ignored
 ```
 
 ## Change the client schema

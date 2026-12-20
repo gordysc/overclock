@@ -1,8 +1,9 @@
 //! Runs the engine against the real collector and a disposable .NET workload.
 //!
-//! The headless CI job has no .NET, so the test is ignored by default. `docs/development.md` gives
-//! the commands. The test never lists all processes, because other people's processes can run on the
-//! same machine. It examines only the PIDs that it started.
+//! The headless CI job has no .NET, so the test is ignored by default. The CI job `Engine with
+//! collector` runs it, and `docs/development.md` gives the commands. The test never lists all
+//! processes, because other people's processes can run on the same machine. It examines only the PIDs
+//! that it started.
 
 use std::env;
 use std::fs;

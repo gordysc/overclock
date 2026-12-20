@@ -195,3 +195,31 @@ jobs:
           cache-dependency-path: collector/**/packages.lock.json
       - run: dotnet build collector
       - run: dotnet test --solution collector/Overclock.Collector.slnx --no-build --output Detailed
+
+  # The only job that has both languages. The others test each side against the contract files.
+  integration:
+    name: Engine with collector
+    needs: changes
+    if: >-
+      ${{ !cancelled() &&
+          (github.event_name != 'pull_request' ||
+           needs.changes.result != 'success' ||
+           needs.changes.outputs.integration == 'true') }}
+    runs-on: *linux
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # This also sets DOTNET_ROOT, which the collector needs to find the runtime.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          skip-lts-prepass: true
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: collector/**/packages.lock.json
+      - run: dotnet build collector
+      - run: cargo test --locked -p overclock-engine --test real_collector -- --include-ignored
+        env:
+          OVERCLOCK_COLLECTOR: ${{ github.workspace }}/collector/Overclock.Collector/bin/Debug/net11.0/Overclock.Collector
