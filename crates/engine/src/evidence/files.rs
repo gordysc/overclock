@@ -183,12 +183,16 @@ impl PrivateFiles {
         self.before_write(WriteStep::CreateDirectory, 0)?;
         let path = self.path(entry);
         let created = DirBuilder::new().mode(0o700).create(&path);
-        match created.and_then(|()| self.sync_parent(&path)) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                Err(EvidenceError::AlreadyExists)
-            }
-            result => result.map_err(|error| EvidenceError::io(entry.as_ref(), error)),
-        }
+        created.map_err(|error| match error.kind() {
+            io::ErrorKind::AlreadyExists => EvidenceError::AlreadyExists,
+            _ => EvidenceError::io(entry.as_ref(), error),
+        })?;
+        self.sync_parent(&path).map_err(|error| {
+            // Without this, the next try finds a directory that nobody uses. The call removes an
+            // empty directory only.
+            let _ = fs::remove_dir(&path);
+            EvidenceError::io(entry.as_ref(), error)
+        })
     }
 
     /// Returns whether a private file exists. A file that is not private gives an error.

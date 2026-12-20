@@ -591,6 +591,27 @@ fn a_start_that_breaks_a_rule_leaves_nothing() {
 }
 
 #[test]
+fn a_failed_start_can_run_again() {
+    let mut call = 0;
+    loop {
+        let place = Place::new();
+        drop(store_on(&place, new_disk()));
+        let disk = FakeDisk::failing(u64::MAX, call..call + 1, ErrorKind::Other);
+        let store = store_on(&place, disk);
+        let begin = || store.begin(start("w", "c", &["t"]));
+        if begin().is_ok() {
+            break;
+        }
+        assert!(state_on_disk(&place, "w", "c").is_none(), "call {call}");
+        let again = begin().map(drop);
+        assert!(again.is_ok(), "call {call}: {again:?}");
+        call += 1;
+    }
+    // Three directories, each with a check and a sync, and one transaction.
+    assert_eq!(call, 7);
+}
+
+#[test]
 fn parallel_recordings_do_not_mix() {
     const BLOCKS: u32 = 10;
     let place = Place::new();
