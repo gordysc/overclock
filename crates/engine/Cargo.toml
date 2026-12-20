@@ -10,3 +10,13 @@ publish.workspace = true
 # Inherit the lint levels from the root Cargo.toml.
 [lints]
 workspace = true
+
+[dependencies]
+# IDs, units and worker messages. The engine stores them as they arrive.
+overclock-protocol = { path = "../protocol" }
+thiserror.workspace = true
+
+# Cargo builds these for the tests only.
+[dev-dependencies]
+# Counts the bytes that a closure allocates.
+allocation-counter = "0.8"
