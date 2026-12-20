@@ -1,8 +1,9 @@
 # impl-issue config
 
 ## Commands
-- Full check (before the PR opens): every command in "Check a change" of `docs/development.md`
-- Fast check (CI fixes; CI is the full gate): `cargo test --locked -p <crate> <filter>` + `cargo fmt --all --check` + `cargo clippy --locked --all-targets -- -D warnings`; `dotnet test --solution collector/Overclock.Collector.slnx`; `pnpm --dir apps/desktop check`
+- Full check (before the PR opens): every format, lint and build command in "Check a change" of `docs/development.md`
+- Tests: CI only, as `AGENTS.md` says. This also applies to planted bugs, so skip that step of the implementer brief.
+- Fast check (CI fixes; CI is the full gate): `cargo fmt --all --check` + `cargo clippy --locked --all-targets -- -D warnings`; `dotnet build collector`; `pnpm --dir apps/desktop check`
 - Polite prefix for heavy commands: `nice -n 19` (shared desktop)
 - Benchmarks: none
 - Reading CI: `gh pr checks <n>`
