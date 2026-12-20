@@ -10,6 +10,7 @@ use overclock_protocol::units::{MonotonicNanos, TargetGeneration};
 use overclock_protocol::worker::{
     Counter, Counters, Gap, GenerationMismatchError, check_generation,
 };
+use serde::{Deserialize, Serialize};
 
 use super::clock::{Clock, SystemClock};
 use super::range::TimeRange;
@@ -36,7 +37,8 @@ pub struct StreamKey {
 }
 
 /// One message of a watch session.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LivePayload {
     /// The counter values of one interval. A value that is missing stays marked as missing.
     Counters(Counters),

@@ -21,7 +21,10 @@ use crate::evidence::{DataDirectory, Disk, EvidenceStore, StoreOptions, SystemDi
 /// The free space that the store of a test must leave.
 pub(in crate::evidence) const RESERVE: u64 = 1000;
 
-/// The current schema and two more versions.
+/// The first schema. These tests do not depend on the later ones.
+const FIRST_VERSION: &[&str] = &[MIGRATIONS[0]];
+
+/// The first schema and two more versions, so one version more than the current schema.
 pub(in crate::evidence) const THREE_VERSIONS: &[&str] = &[
     MIGRATIONS[0],
     "ALTER TABLE capture ADD COLUMN second TEXT;",
@@ -103,6 +106,39 @@ impl Disk for FakeDisk {
     }
 }
 
+/// A disk that is full each time that one step starts.
+#[derive(Debug)]
+pub(in crate::evidence) struct StopAt(Mutex<Option<WriteStep>>);
+
+impl StopAt {
+    /// Creates a disk that works.
+    pub fn nothing() -> Arc<Self> {
+        Arc::new(Self(Mutex::new(None)))
+    }
+
+    /// Selects the step that fails.
+    pub fn set(&self, step: Option<WriteStep>) {
+        *self.0.lock().expect("step lock poisoned") = step;
+    }
+}
+
+impl Disk for StopAt {
+    fn available(&self, _: &Path) -> io::Result<u64> {
+        Ok(u64::MAX)
+    }
+
+    fn before(&self, step: WriteStep) -> io::Result<()> {
+        if *self.0.lock().expect("step lock poisoned") == Some(step) {
+            return Err(ErrorKind::StorageFull.into());
+        }
+        Ok(())
+    }
+
+    fn sync(&self, _: &Path) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// A data directory without a catalog. Its path is not UTF-8.
 pub(in crate::evidence) struct Place(TempDir);
 
@@ -133,7 +169,7 @@ impl Place {
     }
 
     /// Takes the directory, or returns `None` when a store has it.
-    fn acquire(&self) -> Option<DataDirectory> {
+    pub fn acquire(&self) -> Option<DataDirectory> {
         // A slash at the end must not make the store follow a link.
         DataDirectory::acquire(&self.root().join("")).expect("a lock file")
     }
@@ -205,7 +241,7 @@ pub(in crate::evidence) fn mode(path: &Path) -> u32 {
     metadata.permissions().mode() & 0o7777
 }
 
-fn set_mode(path: &Path, mode: u32) {
+pub(in crate::evidence) fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, Permissions::from_mode(mode)).expect("the entry is ours");
 }
 
@@ -214,7 +250,7 @@ fn each_file_is_private_also_without_a_umask() {
     // The mask belongs to the process. The other tests do not depend on it.
     umask(Mode::empty());
     let place = Place::new();
-    drop(place.open(MIGRATIONS).expect("a new catalog"));
+    drop(place.open(FIRST_VERSION).expect("a new catalog"));
     let catalog = place.open(THREE_VERSIONS).expect("a migrated catalog");
     insert(&catalog, "w", "c", 0).expect("a valid row");
 
@@ -259,7 +295,7 @@ fn a_place_that_is_not_private_is_refused() {
     ];
     for (index, (expected, change)) in cases.into_iter().enumerate() {
         let place = Place::new();
-        drop(place.open(MIGRATIONS).expect("a new catalog"));
+        drop(place.open(FIRST_VERSION).expect("a new catalog"));
         change(&place, &place.0.path().join("outside"));
 
         let data = place.acquire().expect("no writer");
@@ -305,9 +341,9 @@ fn a_write_leaves_the_reserve() {
         RESERVE + TRANSACTION_BYTES + 2 * database_bytes(&database).expect("a size")
     };
     let first = needed(&place);
-    let low = place.open_on(FakeDisk::new(first - 1, None), MIGRATIONS);
+    let low = place.open_on(FakeDisk::new(first - 1, None), FIRST_VERSION);
     assert!(matches!(low, Err(EvidenceError::LowDisk)), "{low:?}");
-    let new = place.open_on(FakeDisk::new(first, None), MIGRATIONS);
+    let new = place.open_on(FakeDisk::new(first, None), FIRST_VERSION);
     // The first migration really fits in the space that it asks for.
     let new = new.expect("exactly the necessary space");
     let files = [CATALOG, SIDE_FILES[0], SIDE_FILES[1]];
@@ -321,7 +357,7 @@ fn a_write_leaves_the_reserve() {
     assert_eq!(version_of(&place.file(CATALOG)), 1);
 
     // A full disk does not stop a person from reading.
-    let full = place.open_on(FakeDisk::new(0, None), MIGRATIONS);
+    let full = place.open_on(FakeDisk::new(0, None), FIRST_VERSION);
     let full = full.expect("a current catalog needs no write");
     let refused = insert(&full, "w", "c", 0);
     assert!(
@@ -332,7 +368,7 @@ fn a_write_leaves_the_reserve() {
     drop(full);
 
     // SQLite can also find that the disk is full. Here it is not allowed to add a page.
-    let catalog = place.open(MIGRATIONS).expect("a current catalog");
+    let catalog = place.open(FIRST_VERSION).expect("a current catalog");
     let full = catalog.write(WriteStep::Transaction, |transaction| {
         transaction.pragma_update(None, "max_page_count", 1)?;
         Ok(transaction.execute("CREATE TABLE big AS SELECT zeroblob(100000)", [])?)
@@ -365,7 +401,7 @@ fn the_system_disk_reports_its_free_space() {
 fn an_open_catalog_keeps_other_engines_away() {
     let place = Place::new();
     // A catalog of a newer version also keeps the directory.
-    for migrations in [THREE_VERSIONS, MIGRATIONS] {
+    for migrations in [THREE_VERSIONS, FIRST_VERSION] {
         let catalog = place.open(migrations).expect("a catalog");
         assert!(place.acquire().is_none());
         drop(catalog);
@@ -389,7 +425,7 @@ fn an_unfinished_creation_continues() {
     assert!(size(&without_tables) > 0);
 
     for place in [empty, without_tables] {
-        let catalog = place.open(MIGRATIONS).expect("a new catalog");
+        let catalog = place.open(FIRST_VERSION).expect("a new catalog");
         insert(&catalog, "w", "c", 0).expect("a valid row");
         assert_eq!(version_of(&place.file(CATALOG)), 1);
         let backups = fs::read_dir(place.file("backups")).expect("a directory");
@@ -406,7 +442,7 @@ fn a_failure_at_each_step_leaves_a_catalog_that_opens_again() {
             loop {
                 let place = Place::new();
                 if has_catalog {
-                    let catalog = place.open(MIGRATIONS).expect("a new catalog");
+                    let catalog = place.open(FIRST_VERSION).expect("a new catalog");
                     insert(&catalog, "w", "c", 7).expect("a valid row");
                 }
                 let disk = FakeDisk::new(u64::MAX, Some((failures, kind)));
@@ -439,7 +475,7 @@ fn a_failure_at_each_step_leaves_a_catalog_that_opens_again() {
 #[test]
 fn a_migration_first_saves_the_old_catalog() {
     let place = Place::new();
-    let catalog = place.open(MIGRATIONS).expect("a new catalog");
+    let catalog = place.open(FIRST_VERSION).expect("a new catalog");
     insert(&catalog, "w", "before", 1).expect("a valid row");
     // The catalog is still open, so the row is only in the write-ahead log.
     let place = place.stopped();
@@ -462,7 +498,7 @@ fn a_migration_first_saves_the_old_catalog() {
 #[test]
 fn a_damaged_backup_is_refused() {
     let place = Place::new();
-    let catalog = place.open(MIGRATIONS).expect("a new catalog");
+    let catalog = place.open(FIRST_VERSION).expect("a new catalog");
     for row in 0..100 {
         insert(&catalog, "w", &format!("{row}"), row).expect("a valid row");
     }
@@ -486,7 +522,7 @@ fn a_damaged_backup_is_refused() {
 #[test]
 fn a_failed_migration_changes_nothing() {
     let place = Place::new();
-    let catalog = place.open(MIGRATIONS).expect("a new catalog");
+    let catalog = place.open(FIRST_VERSION).expect("a new catalog");
     insert(&catalog, "w", "c", 7).expect("a valid row");
     drop(catalog);
 
@@ -497,7 +533,9 @@ fn a_failed_migration_changes_nothing() {
         "{result:?}"
     );
 
-    let catalog = place.open(MIGRATIONS).expect("the old version still opens");
+    let catalog = place
+        .open(FIRST_VERSION)
+        .expect("the old version still opens");
     assert_eq!(catalog.access(), Access::ReadWrite);
     let rows = captures(&catalog.reader().expect("a reader"), "w");
     assert_eq!(rows, [("c".to_owned(), 7)]);
@@ -515,7 +553,7 @@ fn a_newer_catalog_is_read_only_and_does_not_change() {
     let before = content();
     assert!(before[1].len() > 1000, "the log has the content");
 
-    let catalog = place.open(MIGRATIONS).expect("a newer catalog opens");
+    let catalog = place.open(FIRST_VERSION).expect("a newer catalog opens");
     assert_eq!(catalog.access(), Access::ReadOnly);
     let rows = captures(&catalog.reader().expect("a reader"), "w");
     assert_eq!(rows, [("c".to_owned(), 7)]);
@@ -551,7 +589,7 @@ fn a_foreign_database_does_not_change() {
     for (index, content) in cases.into_iter().enumerate() {
         let place = Place::new();
         place.plant(&content);
-        let result = place.open(MIGRATIONS);
+        let result = place.open(FIRST_VERSION);
         let refused = matches!(result, Err(EvidenceError::NotACatalog));
         assert!(refused, "case {index}: {result:?}");
         let after = fs::read(place.file(CATALOG)).expect("a file");
@@ -562,7 +600,7 @@ fn a_foreign_database_does_not_change() {
 #[test]
 fn a_reader_sees_only_complete_transactions() {
     let place = Place::new();
-    let catalog = place.open(MIGRATIONS).expect("a new catalog");
+    let catalog = place.open(FIRST_VERSION).expect("a new catalog");
     let count = |connection: &Connection| captures(connection, "w").len();
     let copy = "INSERT INTO capture SELECT workspace_id, 'copy', state, preset, duration_limit_ns,
         requested_utc_ns, finished_utc_ns, engine_version, worker_major, worker_minor, revision,
@@ -591,7 +629,7 @@ fn a_reader_sees_only_complete_transactions() {
 #[test]
 fn the_writer_is_durable_and_checks_references() {
     let place = Place::new();
-    let catalog = place.open(MIGRATIONS).expect("a new catalog");
+    let catalog = place.open(FIRST_VERSION).expect("a new catalog");
     let settings = catalog.write(WriteStep::Transaction, |transaction| {
         let sql = "SELECT journal_mode, synchronous, foreign_keys, trusted_schema
             FROM pragma_journal_mode, pragma_synchronous, pragma_foreign_keys,
@@ -623,7 +661,7 @@ fn the_writer_is_durable_and_checks_references() {
 #[test]
 fn workspaces_and_similar_ids_never_mix() {
     let place = Place::new();
-    let catalog = place.open(MIGRATIONS).expect("a new catalog");
+    let catalog = place.open(FIRST_VERSION).expect("a new catalog");
     let long = "x".repeat(64);
     let rows = [
         ("w", "c", i64::MIN),
@@ -654,7 +692,7 @@ fn an_error_never_shows_an_absolute_path() {
         return;
     }
     let place = Place::new();
-    drop(place.open(MIGRATIONS).expect("a new catalog"));
+    drop(place.open(FIRST_VERSION).expect("a new catalog"));
     let private = place.0.path().to_str().expect("a UTF-8 path");
     let check = |error: EvidenceError| {
         let text = format!("{error} {error:?}");
@@ -665,14 +703,14 @@ fn an_error_never_shows_an_absolute_path() {
     set_mode(&place.file(CATALOG), 0);
     check(
         place
-            .open(MIGRATIONS)
+            .open(FIRST_VERSION)
             .expect_err("the file is not readable"),
     );
     fs::remove_file(place.file(CATALOG)).expect("the file exists");
     set_mode(&place.root(), 0o500);
     check(
         place
-            .open(MIGRATIONS)
+            .open(FIRST_VERSION)
             .expect_err("the directory is not writable"),
     );
     set_mode(&place.root(), 0o700);

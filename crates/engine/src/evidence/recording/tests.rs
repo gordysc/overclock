@@ -17,28 +17,63 @@ use overclock_protocol::worker::{
 use super::*;
 use crate::evidence::catalog::tests::{Event, FakeDisk, Place, RESERVE, THREE_VERSIONS, mode};
 use crate::evidence::catalog::{MIGRATIONS, TRANSACTION_BYTES};
-use crate::evidence::{Disk, EvidenceStore};
+use crate::evidence::context::tests::{counters, push};
+use crate::evidence::recovery::tests::check_restart;
+use crate::evidence::{Disk, EvidenceStore, LiveLimits, StoreOptions};
 
-/// A clock that starts before 1970 and adds one nanosecond for each call.
+/// The size of the live ring of a test.
+pub(in crate::evidence) const RING_BYTES: usize = 8 * 1024 * 1024;
+
+/// A clock whose UTC time starts before 1970 and adds one nanosecond for each call.
 #[derive(Debug)]
-struct CountingClock(AtomicI64);
+pub(in crate::evidence) struct TestClock {
+    /// The next UTC time.
+    utc: AtomicI64,
+    /// The monotonic time, which only a test moves.
+    pub monotonic: AtomicI64,
+}
 
-impl Clock for CountingClock {
+impl Clock for TestClock {
     fn now(&self) -> Instant {
         Instant::now()
     }
 
     fn utc(&self) -> UtcNanos {
-        UtcNanos::new(self.0.fetch_add(1, Ordering::Relaxed)).expect("a valid time")
+        UtcNanos::new(self.utc.fetch_add(1, Ordering::Relaxed)).expect("a valid time")
+    }
+
+    fn monotonic(&self) -> MonotonicNanos {
+        MonotonicNanos::new(self.monotonic.load(Ordering::Relaxed)).expect("a valid time")
     }
 }
 
-/// Opens a store with the current schema.
+/// Opens a store, also to recover the captures in it.
 pub(in crate::evidence) fn store_on(place: &Place, disk: Arc<dyn Disk>) -> EvidenceStore {
-    EvidenceStore {
-        catalog: Arc::new(place.open_on(disk, MIGRATIONS).expect("a catalog")),
-        clock: Arc::new(CountingClock(AtomicI64::new(-3))),
-    }
+    store_at(place, disk, 0).0
+}
+
+/// Opens a store with a monotonic time and a live ring of 8 MiB.
+pub(in crate::evidence) fn store_at(
+    place: &Place,
+    disk: Arc<dyn Disk>,
+    monotonic: i64,
+) -> (EvidenceStore, Arc<TestClock>) {
+    let clock = Arc::new(TestClock {
+        utc: AtomicI64::new(-3),
+        monotonic: AtomicI64::new(monotonic),
+    });
+    let options = StoreOptions {
+        reserve_bytes: RESERVE,
+        disk,
+        clock: clock.clone(),
+        live_limits: LiveLimits {
+            max_bytes: RING_BYTES,
+            ..LiveLimits::default()
+        },
+    };
+    let data = place.acquire().expect("no writer");
+    let store = EvidenceStore::open(data, options).expect("a store");
+    (store, clock)
 }
 
 pub(in crate::evidence) fn new_disk() -> Arc<FakeDisk> {
@@ -57,7 +92,7 @@ fn nanos(value: u64) -> RelativeNanos {
     RelativeNanos::new(value).expect("a valid duration")
 }
 
-fn anchor(monotonic: i64) -> ClockAnchor {
+pub(in crate::evidence) fn anchor(monotonic: i64) -> ClockAnchor {
     ClockAnchor {
         monotonic: MonotonicNanos::new(monotonic).expect("a valid time"),
         utc: UtcNanos::new(-monotonic).expect("a valid time"),
@@ -144,7 +179,7 @@ pub(in crate::evidence) fn complete(id: &str) -> Finished {
     }
 }
 
-fn gap(first: u64, last: u64) -> Gap {
+pub(in crate::evidence) fn gap(first: u64, last: u64) -> Gap {
     let sequence = |value| Sequence::new(value).expect("a valid sequence");
     Gap {
         missing: SequenceRange {
@@ -160,9 +195,21 @@ pub(in crate::evidence) fn saved(result: Result<Appended, EvidenceError>) {
     assert_eq!(result.expect("a valid message"), Appended::Saved);
 }
 
-/// Records one member with a dictionary and two sample blocks. A failed message does not stop it.
-fn record(store: &EvidenceStore, space: &str, id: &str) -> Result<CaptureState, EvidenceError> {
+/// Records one member with a dictionary and two sample blocks, between two blocks with the counters
+/// of the live ring. A failed message does not stop it.
+pub(in crate::evidence) fn record(
+    store: &EvidenceStore,
+    space: &str,
+    id: &str,
+    has_counters: bool,
+) -> Result<CaptureState, EvidenceError> {
+    if has_counters {
+        push(store, space, counters(1, 5));
+    }
     let mut recording = store.begin(start(space, id, &["t"]))?;
+    if has_counters {
+        push(store, space, counters(20, 5));
+    }
     recording.scratch_dir()?;
     let _ = recording.append_dictionary(0, dictionary(id, 0..3));
     let _ = recording.append_samples(0, &samples(id, 10, &[0, 5]));
@@ -171,7 +218,11 @@ fn record(store: &EvidenceStore, space: &str, id: &str) -> Result<CaptureState, 
 }
 
 /// Reads the state of a capture and makes sure that the files agree with it.
-fn state_on_disk(place: &Place, space: &str, id: &str) -> Option<(CaptureState, Option<Manifest>)> {
+pub(in crate::evidence) fn state_on_disk(
+    place: &Place,
+    space: &str,
+    id: &str,
+) -> Option<(CaptureState, Option<Manifest>)> {
     let reader = place.reader();
     let sql = "SELECT state, manifest_sha256, (SELECT count(*) FROM block AS b
             WHERE b.workspace_id = c.workspace_id AND b.capture_id = c.capture_id)
@@ -194,14 +245,22 @@ fn state_on_disk(place: &Place, space: &str, id: &str) -> Option<(CaptureState, 
         assert!(!staging.exists(), "{state:?}");
         let content = fs::read(captured.join("manifest-000001.json")).expect("a manifest");
         assert_eq!(sha256(&content), hash);
-        let manifest: Manifest = serde_json::from_slice(&content).expect("a valid manifest");
+        let manifest = manifest::decode(&content).expect("a valid manifest");
         assert_eq!(manifest.state, state);
         let blocks: Vec<_> = manifest.members.iter().flat_map(|it| &it.blocks).collect();
         for entry in &blocks {
             let file = fs::read(captured.join(entry.header.file_name())).expect("a block");
-            assert_eq!(&block::decode(&file).expect("a complete block").0, *entry);
+            let (found, _) = block::decode(&manifest.key(), &file).expect("a complete block");
+            assert_eq!(&found, *entry);
         }
         assert_eq!(blocks.len() as i64, indexed);
+        let context = blocks.iter().map(|it| &it.header);
+        let context = context.filter(|header| header.kind == BlockKind::Context);
+        let sql = "SELECT count(*) FROM metric WHERE workspace_id = ?1 AND capture_id = ?2";
+        let metrics: i64 = reader
+            .query_row(sql, [space, id], |row| row.get(0))
+            .expect("a count");
+        assert_eq!(context.map(|it| it.samples).sum::<usize>() as i64, metrics);
         manifest
     });
     match state {
@@ -213,7 +272,7 @@ fn state_on_disk(place: &Place, space: &str, id: &str) -> Option<(CaptureState, 
 }
 
 /// Returns the paths of all files below `directory`.
-fn files_below(directory: &Path) -> Vec<PathBuf> {
+pub(in crate::evidence) fn files_below(directory: &Path) -> Vec<PathBuf> {
     let entries = fs::read_dir(directory).expect("a directory");
     let paths = entries.map(|entry| entry.expect("an entry").path());
     let below = |path: PathBuf| {
@@ -229,6 +288,8 @@ fn files_below(directory: &Path) -> Vec<PathBuf> {
 #[test]
 fn a_failure_at_each_step_leaves_a_complete_result_or_a_recording() {
     for kind in [ErrorKind::StorageFull, ErrorKind::Other] {
+        // The counters survive a lost dictionary, so only the other captures can fail.
+        let has_counters = kind == ErrorKind::Other;
         // A single failure, and a disk that never works again.
         for forever in [false, true] {
             let (mut call, mut states) = (0, Vec::new());
@@ -237,14 +298,16 @@ fn a_failure_at_each_step_leaves_a_complete_result_or_a_recording() {
                 drop(store_on(&place, new_disk()));
                 let end = if forever { usize::MAX } else { call + 1 };
                 let disk = FakeDisk::failing(u64::MAX, call..end, kind);
-                let result = record(&store_on(&place, disk.clone()), "w", "c");
+                let result = record(&store_on(&place, disk.clone()), "w", "c", has_counters);
                 let case = format!("{kind} at call {call}, forever: {forever}: {result:?}");
                 drop(place.open(MIGRATIONS).expect("the catalog opens again"));
                 let found = state_on_disk(&place, "w", "c").map(|(state, _)| state);
+                let recovered = check_restart(&place, "w", "c", &case);
                 if disk.take_events().len() <= call {
                     assert_eq!(found, Some(CaptureState::Ready), "{case}");
                     break;
                 }
+                assert_eq!(found.is_some(), recovered.is_some(), "{case}");
                 match result {
                     Ok(state) => {
                         assert_eq!(found, Some(state), "{case}");
@@ -264,9 +327,9 @@ fn a_failure_at_each_step_leaves_a_complete_result_or_a_recording() {
             for state in [None, Some(Recording)] {
                 assert!(states.contains(&state), "{states:?}");
             }
-            for state in [Some(Partial), Some(Failed)] {
-                assert!(forever || states.contains(&state), "{states:?}");
-            }
+            let failed = states.contains(&Some(Failed));
+            assert_eq!(failed, !forever && !has_counters, "{states:?}");
+            assert!(forever || states.contains(&Some(Partial)), "{states:?}");
         }
     }
 }
@@ -281,8 +344,8 @@ fn the_end_goes_to_the_disk_before_the_commit() {
     let transactions = begin
         .iter()
         .filter(|it| **it == Event::Before(WriteStep::Transaction));
-    // The catalog needs one migration and the capture one transaction.
-    assert_eq!(transactions.count(), 2);
+    // The catalog needs its migrations and the capture one transaction.
+    assert_eq!(transactions.count(), MIGRATIONS.len() + 1);
 
     recording
         .finish(vec![MemberEnd::Finished(complete("c"))])
@@ -325,8 +388,14 @@ fn a_full_disk_loses_blocks_but_not_the_capture() {
     );
     assert!(state_on_disk(&place, "w", "other").is_none());
 
-    // The commit has exactly its space without the reserve, or not even the manifest has space.
-    for (id, left, is_enough) in [("reserve", TRANSACTION_BYTES, true), ("full", 100, false)] {
+    // The commit has exactly the space for its two blocks without the reserve, or one byte less, or
+    // not even the manifest has space.
+    let needed = TRANSACTION_BYTES + 2 * ROW_BYTES;
+    for (id, left, is_enough) in [
+        ("reserve", needed, true),
+        ("commit", needed - 1, false),
+        ("full", 100, false),
+    ] {
         space(u64::MAX);
         let mut recording = store.begin(start(id, id, &["t"])).expect("a new capture");
         saved(recording.append_dictionary(0, dictionary(id, 0..1)));
@@ -433,7 +502,7 @@ fn the_state_shows_each_known_loss() {
         let Some(manifest) = manifest else { continue };
         let member = &manifest.members[0];
         assert_eq!(member.end, end, "an unknown loss stays unknown");
-        assert_eq!(member.dropped_messages, if has_gap { 3 } else { 0 });
+        assert_eq!(member.dropped_messages, Some(if has_gap { 3 } else { 0 }));
         let extent = member.extent().map(|it| (it.start().get(), it.end().get()));
         assert_eq!(extent, has_samples.then_some((10, 16)));
     }
@@ -676,7 +745,7 @@ fn no_file_has_a_private_path_or_is_open_to_others() {
         assert_eq!(mode(&path), 0o600, "{}", path.display());
         let file = fs::read(&path).expect("a file");
         content += &String::from_utf8_lossy(&file);
-        if let Ok((_, raw)) = block::decode(&file) {
+        if let Ok((_, raw)) = block::decode(&start("w", "c", &[]).key(), &file) {
             content += &String::from_utf8_lossy(&raw);
         }
     }

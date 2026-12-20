@@ -40,6 +40,10 @@ impl Clock for ManualClock {
     fn utc(&self) -> UtcNanos {
         UtcNanos::new(0).expect("a valid time")
     }
+
+    fn monotonic(&self) -> MonotonicNanos {
+        time(0)
+    }
 }
 
 /// Creates a ring that has only a size limit.

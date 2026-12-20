@@ -53,8 +53,8 @@ pub enum EvidenceError {
     /// A message or a request breaks a rule, so the store did not save it.
     #[error("the evidence is not valid: {0}")]
     Invalid(&'static str),
-    /// The manifest of a capture is not usable.
-    #[error("the manifest of the capture is not usable: {0}")]
+    /// The manifest or a block of a capture is not usable.
+    #[error("a file of the capture is not usable: {0}")]
     Damaged(Damage),
     /// The copy of the catalog is not equal to the catalog. The store did not migrate it.
     #[error("the backup of the catalog is not usable")]

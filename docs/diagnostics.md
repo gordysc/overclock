@@ -65,7 +65,9 @@ requested → authorizing → binding → recording → draining → indexing �
              denied        failed     partial     partial    partial
 ```
 
-Track each member separately. A capture is ready when all requested members finish cleanly, partial when at least one usable range survives a failure or known loss, and failed when none survives. A normal early stop finalizes the available interval. A denied request creates an audit entry only. Stop is idempotent. Expose actual start/stop boundaries per member, because recording across replicas is never exactly simultaneous.
+Track each member separately. A capture is ready when all requested members finish cleanly, partial when at least one usable range survives a failure or known loss, and failed when none survives. Samples or pinned live counters are a usable range. A normal early stop finalizes the available interval. A denied request creates an audit entry only. Stop is idempotent. Expose actual start/stop boundaries per member, because recording across replicas is never exactly simultaneous.
+
+Each capture pins the live counters of its members from 60 seconds before the request to the end of the recording. The engine and the worker must read the same monotonic clock, which is `CLOCK_MONOTONIC` on Linux, because this range compares the two. The manifest has the requested range and each part of it without counters. Such a part is missing data, not a quiet process. A full disk can lose counters or samples, but it does not stop the capture. Lost data makes the capture partial. When the engine stops during a recording, the next start keeps the verified blocks and marks the end as interrupted.
 
 | Mode | Signal and proposed defaults | Output |
 | --- | --- | --- |

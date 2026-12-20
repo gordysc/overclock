@@ -6,6 +6,7 @@ use overclock_protocol::units::MonotonicNanos;
 
 use super::*;
 use crate::evidence::EvidenceStore;
+use crate::evidence::block::MAX_BLOCK_BYTES;
 use crate::evidence::catalog::tests::Place;
 use crate::evidence::manifest::MemberEnd;
 use crate::evidence::recording::tests::{

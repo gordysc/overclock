@@ -1,5 +1,6 @@
 //! Private files in the data directory, and the one place that checks each write.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -42,15 +43,21 @@ pub enum WriteStep {
     CommitCapture,
     /// Remove files that nobody needs.
     RemoveFiles,
+    /// Move a file that is not usable to the quarantine.
+    Quarantine,
 }
 
 impl WriteStep {
-    /// Returns whether the step can use the reserve. The end of a capture can, because its size is
-    /// small and the evidence is lost without it.
+    /// Returns whether the step can use the reserve. The end of a capture can, because the evidence
+    /// is lost without it.
     const fn can_use_reserve(self) -> bool {
         matches!(
             self,
-            Self::WriteManifest | Self::MoveCapture | Self::CommitCapture | Self::RemoveFiles
+            Self::WriteManifest
+                | Self::MoveCapture
+                | Self::CommitCapture
+                | Self::RemoveFiles
+                | Self::Quarantine
         )
     }
 }
@@ -168,10 +175,19 @@ impl PrivateFiles {
 
     /// Makes sure that a private directory exists. Its parent must exist.
     pub(super) fn ensure_directory(&self, entry: &str) -> Result<(), EvidenceError> {
+        self.ensure_directory_for(WriteStep::CreateDirectory, entry)
+    }
+
+    /// Makes sure that a private directory exists for a step that can use the reserve.
+    pub(super) fn ensure_directory_for(
+        &self,
+        step: WriteStep,
+        entry: &str,
+    ) -> Result<(), EvidenceError> {
         if self.is_private(entry, Kind::Directory)? {
             return Ok(());
         }
-        match self.create_directory(entry) {
+        match self.create(step, entry) {
             // Another thread was faster.
             Err(EvidenceError::AlreadyExists) => Ok(()),
             result => result,
@@ -180,7 +196,12 @@ impl PrivateFiles {
 
     /// Creates a private directory that does not exist yet.
     pub(super) fn create_directory(&self, entry: &str) -> Result<(), EvidenceError> {
-        self.before_write(WriteStep::CreateDirectory, 0)?;
+        self.create(WriteStep::CreateDirectory, entry)
+    }
+
+    /// Creates a private directory as a part of `step`.
+    fn create(&self, step: WriteStep, entry: &str) -> Result<(), EvidenceError> {
+        self.before_write(step, 0)?;
         let path = self.path(entry);
         let created = DirBuilder::new().mode(0o700).create(&path);
         created.map_err(|error| match error.kind() {
@@ -193,6 +214,21 @@ impl PrivateFiles {
             let _ = fs::remove_dir(&path);
             EvidenceError::io(entry.as_ref(), error)
         })
+    }
+
+    /// Returns whether a private directory exists. A link or a directory that is not private gives
+    /// an error.
+    pub(super) fn has_directory(&self, entry: &str) -> Result<bool, EvidenceError> {
+        self.is_private(entry, Kind::Directory)
+    }
+
+    /// Returns the names in a directory in alphabetical order.
+    pub(super) fn list(&self, entry: &str) -> Result<Vec<OsString>, EvidenceError> {
+        let names = fs::read_dir(self.path(entry))
+            .and_then(|entries| entries.map(|it| Ok(it?.file_name())).collect());
+        let mut names: Vec<_> = names.map_err(|error| EvidenceError::io(entry.as_ref(), error))?;
+        names.sort();
+        Ok(names)
     }
 
     /// Returns whether a private file exists. A file that is not private gives an error.
