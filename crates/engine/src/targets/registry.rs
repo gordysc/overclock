@@ -175,6 +175,8 @@ impl Registry {
         self.resolve(workspace, id)?;
         let entry = self.targets.get_mut(id).ok_or(TargetError::NotFound)?;
         if !entry.can_be(Some(cookie)) {
+            // The caller reads this error as final, so the ID must not work again.
+            self.retire(id);
             return Err(exited());
         }
         self.clock += 1;
@@ -183,7 +185,7 @@ impl Registry {
         Ok(())
     }
 
-    /// Makes an ID unusable for good, because a worker reported that its process ended.
+    /// Makes an ID unusable for good, because its process ended or was replaced.
     pub(super) fn retire(&mut self, id: &TargetId) {
         if let Some(entry) = self.targets.get(id)
             // The process can have a newer ID, which must stay usable.

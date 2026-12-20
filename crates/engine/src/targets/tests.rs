@@ -335,6 +335,11 @@ async fn a_bind_sees_a_replacement_during_the_attach() {
             peer.dropped().await;
         });
         assert_eq!(code(result), FaultCode::TargetExited, "{cookie:?}");
+
+        // The reported exit is final, so a second bind fails before it starts a worker.
+        let again = targets.bind(&here, &found[0].id).await;
+        assert_eq!(code(again), FaultCode::TargetExited, "{cookie:?}");
+        assert!(peers.try_recv().is_err(), "{cookie:?}: a worker started");
     }
 }
 
