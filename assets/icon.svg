@@ -1,4 +1,69 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#059669"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">O</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="g0" gradientUnits="userSpaceOnUse" x1="180.8" y1="386.3" x2="154.3" y2="367.0"><stop offset="0%" stop-color="#11b17e"/><stop offset="100%" stop-color="#11b181"/></linearGradient>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="154.3" y1="367.0" x2="132.7" y2="342.3"><stop offset="0%" stop-color="#11b181"/><stop offset="100%" stop-color="#12b084"/></linearGradient>
+    <linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="132.7" y1="342.3" x2="117.0" y2="313.6"><stop offset="0%" stop-color="#12b084"/><stop offset="100%" stop-color="#12b088"/></linearGradient>
+    <linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="117.0" y1="313.6" x2="107.8" y2="282.1"><stop offset="0%" stop-color="#12b088"/><stop offset="100%" stop-color="#10b198"/></linearGradient>
+    <linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="107.8" y1="282.1" x2="105.6" y2="249.4"><stop offset="0%" stop-color="#10b198"/><stop offset="100%" stop-color="#0db2a9"/></linearGradient>
+    <linearGradient id="g5" gradientUnits="userSpaceOnUse" x1="105.6" y1="249.4" x2="110.6" y2="217.0"><stop offset="0%" stop-color="#0db2a9"/><stop offset="100%" stop-color="#0bb2b8"/></linearGradient>
+    <linearGradient id="g6" gradientUnits="userSpaceOnUse" x1="110.6" y1="217.0" x2="122.5" y2="186.5"><stop offset="0%" stop-color="#0bb2b8"/><stop offset="100%" stop-color="#09b2cb"/></linearGradient>
+    <linearGradient id="g7" gradientUnits="userSpaceOnUse" x1="122.5" y1="186.5" x2="140.7" y2="159.3"><stop offset="0%" stop-color="#09b2cb"/><stop offset="100%" stop-color="#1ab4c4"/></linearGradient>
+    <linearGradient id="g8" gradientUnits="userSpaceOnUse" x1="140.7" y1="159.3" x2="164.4" y2="136.6"><stop offset="0%" stop-color="#1ab4c4"/><stop offset="100%" stop-color="#33b7b6"/></linearGradient>
+    <linearGradient id="g9" gradientUnits="userSpaceOnUse" x1="164.4" y1="136.6" x2="192.4" y2="119.6"><stop offset="0%" stop-color="#33b7b6"/><stop offset="100%" stop-color="#4eb8a1"/></linearGradient>
+    <linearGradient id="g10" gradientUnits="userSpaceOnUse" x1="192.4" y1="119.6" x2="223.4" y2="109.1"><stop offset="0%" stop-color="#4eb8a1"/><stop offset="100%" stop-color="#71b987"/></linearGradient>
+    <linearGradient id="g11" gradientUnits="userSpaceOnUse" x1="223.4" y1="109.1" x2="256.0" y2="105.5"><stop offset="0%" stop-color="#71b987"/><stop offset="100%" stop-color="#94b96d"/></linearGradient>
+    <linearGradient id="g12" gradientUnits="userSpaceOnUse" x1="256.0" y1="105.5" x2="288.6" y2="109.1"><stop offset="0%" stop-color="#94b96d"/><stop offset="100%" stop-color="#bfba4e"/></linearGradient>
+    <linearGradient id="g13" gradientUnits="userSpaceOnUse" x1="288.6" y1="109.1" x2="319.6" y2="119.6"><stop offset="0%" stop-color="#bfba4e"/><stop offset="100%" stop-color="#d9b93b"/></linearGradient>
+    <linearGradient id="g14" gradientUnits="userSpaceOnUse" x1="319.6" y1="119.6" x2="347.6" y2="136.6"><stop offset="0%" stop-color="#d9b93b"/><stop offset="100%" stop-color="#f6b825"/></linearGradient>
+    <linearGradient id="g15" gradientUnits="userSpaceOnUse" x1="347.6" y1="136.6" x2="371.3" y2="159.3"><stop offset="0%" stop-color="#f6b825"/><stop offset="100%" stop-color="#fbae20"/></linearGradient>
+    <linearGradient id="g16" gradientUnits="userSpaceOnUse" x1="371.3" y1="159.3" x2="389.5" y2="186.5"><stop offset="0%" stop-color="#fbae20"/><stop offset="100%" stop-color="#fca01e"/></linearGradient>
+    <linearGradient id="g17" gradientUnits="userSpaceOnUse" x1="389.5" y1="186.5" x2="401.4" y2="217.0"><stop offset="0%" stop-color="#fca01e"/><stop offset="100%" stop-color="#fd8e1f"/></linearGradient>
+    <linearGradient id="g18" gradientUnits="userSpaceOnUse" x1="401.4" y1="217.0" x2="406.4" y2="249.4"><stop offset="0%" stop-color="#fd8e1f"/><stop offset="100%" stop-color="#fe7621"/></linearGradient>
+    <linearGradient id="g19" gradientUnits="userSpaceOnUse" x1="406.4" y1="249.4" x2="404.2" y2="282.1"><stop offset="0%" stop-color="#fe7621"/><stop offset="100%" stop-color="#fd6622"/></linearGradient>
+    <linearGradient id="g20" gradientUnits="userSpaceOnUse" x1="404.2" y1="282.1" x2="395.0" y2="313.6"><stop offset="0%" stop-color="#fd6622"/><stop offset="100%" stop-color="#fc5223"/></linearGradient>
+    <linearGradient id="g21" gradientUnits="userSpaceOnUse" x1="395.0" y1="313.6" x2="379.3" y2="342.3"><stop offset="0%" stop-color="#fc5223"/><stop offset="100%" stop-color="#fc4824"/></linearGradient>
+    <linearGradient id="g22" gradientUnits="userSpaceOnUse" x1="379.3" y1="342.3" x2="357.7" y2="367.0"><stop offset="0%" stop-color="#fc4824"/><stop offset="100%" stop-color="#fc4423"/></linearGradient>
+    <linearGradient id="g23" gradientUnits="userSpaceOnUse" x1="357.7" y1="367.0" x2="331.2" y2="386.3"><stop offset="0%" stop-color="#fc4423"/><stop offset="100%" stop-color="#fc4122"/></linearGradient>
+    <mask id="gauge-mask">
+      <rect width="512" height="512" fill="#000"/>
+      <path d="M 170.50 404.09 A 171.00 171.00 0 1 1 341.50 404.09 L 321.00 368.58 A 130.00 130.00 0 1 0 191.00 368.58 Z" fill="#FFF"/>
+      <path d="M 125.48 276.84 L 154.83 270.60 L 157.63 283.81 L 128.29 290.05 Z" fill="#FFF"/>
+      <path d="M 157.66 167.68 L 180.98 186.56 L 172.48 197.06 L 149.17 178.18 Z" fill="#FFF"/>
+      <path d="M 262.75 124.00 L 262.75 154.00 L 249.25 154.00 L 249.25 124.00 Z" fill="#FFF"/>
+    </mask>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0F1215"/>
+  <g mask="url(#gauge-mask)">
+    <path d="M 167.00 410.15 A 178.00 178.00 0 0 1 134.38 385.97 L 190.41 326.10 A 96.00 96.00 0 0 0 208.00 339.14 Z" fill="url(#g0)"/>
+    <path d="M 135.74 387.24 A 178.00 178.00 0 0 1 109.13 356.56 L 176.79 310.24 A 96.00 96.00 0 0 0 191.14 326.78 Z" fill="url(#g1)"/>
+    <path d="M 110.19 358.10 A 178.00 178.00 0 0 1 90.85 322.39 L 166.93 291.81 A 96.00 96.00 0 0 0 177.36 311.06 Z" fill="url(#g2)"/>
+    <path d="M 91.55 324.12 A 178.00 178.00 0 0 1 80.39 285.07 L 161.29 271.68 A 96.00 96.00 0 0 0 167.31 292.74 Z" fill="url(#g3)"/>
+    <path d="M 80.70 286.91 A 178.00 178.00 0 0 1 78.26 246.37 L 160.14 250.81 A 96.00 96.00 0 0 0 161.46 272.67 Z" fill="url(#g4)"/>
+    <path d="M 78.17 248.24 A 178.00 178.00 0 0 1 84.56 208.13 L 163.54 230.18 A 96.00 96.00 0 0 0 160.09 251.81 Z" fill="url(#g5)"/>
+    <path d="M 84.07 209.93 A 178.00 178.00 0 0 1 98.98 172.16 L 171.32 210.78 A 96.00 96.00 0 0 0 163.27 231.15 Z" fill="url(#g6)"/>
+    <path d="M 98.11 173.81 A 178.00 178.00 0 0 1 120.85 140.16 L 183.11 193.53 A 96.00 96.00 0 0 0 170.85 211.67 Z" fill="url(#g7)"/>
+    <path d="M 119.64 141.58 A 178.00 178.00 0 0 1 149.13 113.66 L 198.36 179.23 A 96.00 96.00 0 0 0 182.46 194.29 Z" fill="url(#g8)"/>
+    <path d="M 147.64 114.78 A 178.00 178.00 0 0 1 182.47 93.90 L 216.34 168.57 A 96.00 96.00 0 0 0 197.56 179.84 Z" fill="url(#g9)"/>
+    <path d="M 180.77 94.68 A 178.00 178.00 0 0 1 219.30 81.83 L 236.20 162.06 A 96.00 96.00 0 0 0 215.43 168.99 Z" fill="url(#g10)"/>
+    <path d="M 217.47 82.22 A 178.00 178.00 0 0 1 257.86 78.01 L 257.01 160.01 A 96.00 96.00 0 0 0 235.22 162.28 Z" fill="url(#g11)"/>
+    <path d="M 256.00 78.00 A 178.00 178.00 0 0 1 296.34 82.63 L 277.76 162.50 A 96.00 96.00 0 0 0 256.00 160.00 Z" fill="url(#g12)"/>
+    <path d="M 294.53 82.22 A 178.00 178.00 0 0 1 332.91 95.47 L 297.48 169.42 A 96.00 96.00 0 0 0 276.78 162.28 Z" fill="url(#g13)"/>
+    <path d="M 331.23 94.68 A 178.00 178.00 0 0 1 365.83 115.93 L 315.24 180.45 A 96.00 96.00 0 0 0 296.57 168.99 Z" fill="url(#g14)"/>
+    <path d="M 364.36 114.78 A 178.00 178.00 0 0 1 393.55 143.02 L 330.18 195.07 A 96.00 96.00 0 0 0 314.44 179.84 Z" fill="url(#g15)"/>
+    <path d="M 392.36 141.58 A 178.00 178.00 0 0 1 414.74 175.47 L 341.61 212.57 A 96.00 96.00 0 0 0 329.54 194.29 Z" fill="url(#g16)"/>
+    <path d="M 413.89 173.81 A 178.00 178.00 0 0 1 428.41 211.73 L 348.98 232.13 A 96.00 96.00 0 0 0 341.15 211.67 Z" fill="url(#g17)"/>
+    <path d="M 427.93 209.93 A 178.00 178.00 0 0 1 433.90 250.10 L 351.95 252.82 A 96.00 96.00 0 0 0 348.73 231.15 Z" fill="url(#g18)"/>
+    <path d="M 433.83 248.24 A 178.00 178.00 0 0 1 430.96 288.74 L 350.36 273.66 A 96.00 96.00 0 0 0 351.91 251.81 Z" fill="url(#g19)"/>
+    <path d="M 431.30 286.91 A 178.00 178.00 0 0 1 419.73 325.84 L 344.30 293.66 A 96.00 96.00 0 0 0 350.54 272.67 Z" fill="url(#g20)"/>
+    <path d="M 420.45 324.12 A 178.00 178.00 0 0 1 400.73 359.62 L 334.06 311.88 A 96.00 96.00 0 0 0 344.69 292.74 Z" fill="url(#g21)"/>
+    <path d="M 401.81 358.10 A 178.00 178.00 0 0 1 374.87 388.49 L 320.11 327.45 A 96.00 96.00 0 0 0 334.64 311.06 Z" fill="url(#g22)"/>
+    <path d="M 376.26 387.24 A 178.00 178.00 0 0 1 345.00 410.15 L 304.00 339.14 A 96.00 96.00 0 0 0 320.86 326.78 Z" fill="url(#g23)"/>
+  </g>
+  <g fill="#EBB10B">
+    <polygon points="184,237.5 227.5,237.5 224,242.5 184,242.5"/>
+    <rect x="166" y="253.5" width="55.5" height="5"/>
+    <polygon points="184,269.5 224,269.5 227.5,274.5 184,274.5"/>
+  </g>
+  <path d="M 260.85 265.31 L 355.94 207.58 L 352.98 201.91 L 251.15 246.69 Z" fill="#FFFFFF"/>
+  <circle cx="256" cy="256" r="20.5" fill="#FFFFFF"/>
 </svg>
