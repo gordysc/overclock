@@ -104,7 +104,7 @@ public sealed class ProfilingFixtureTests(ITestOutputHelper output)
     public async Task AFailedStartLeavesNoProcess()
     {
         var error = await Assert.ThrowsAsync<TimeoutException>(
-            () => WorkloadFixture.StartAsync(Cancellation, deadline: TimeSpan.Zero));
+            () => WorkloadFixture.StartAsync(Cancellation, deadline: TimeSpan.FromMilliseconds(500), args: "--no-ready"));
 
         var pid = error.Message.Split(' ')[1];
         Assert.False(Directory.Exists($"/proc/{pid}"), error.Message);

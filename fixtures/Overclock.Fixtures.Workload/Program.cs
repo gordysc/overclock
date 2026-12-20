@@ -5,12 +5,17 @@ const int UsageError = 2;
 const int LifetimeExpired = 3;
 
 var ignoreStop = false;
+var noReady = false;
 var lifetime = TimeSpan.FromMinutes(5);
 for (var i = 0; i < args.Length; i++)
 {
     if (args[i] == "--ignore-stop")
     {
         ignoreStop = true;
+    }
+    else if (args[i] == "--no-ready")
+    {
+        noReady = true;
     }
     else if (args[i] == "--max-seconds" && i + 1 < args.Length
         && int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
@@ -21,7 +26,7 @@ for (var i = 0; i < args.Length; i++)
     }
     else
     {
-        Console.Error.WriteLine("usage: Overclock.Fixtures.Workload [--max-seconds <1-3600>] [--ignore-stop]");
+        Console.Error.WriteLine("usage: Overclock.Fixtures.Workload [--max-seconds <1-3600>] [--ignore-stop] [--no-ready]");
         return UsageError;
     }
 }
@@ -57,7 +62,10 @@ input.Start();
 var ready = ReadySignal.Create();
 BusyWork.HotPath();
 BusyWork.SleepPhase();
-Console.WriteLine(JsonLine.Write(ready));
+if (!noReady)
+{
+    Console.WriteLine(JsonLine.Write(ready));
+}
 
 long cycles = 1;
 while (!stop.IsCancellationRequested)

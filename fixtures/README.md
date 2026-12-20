@@ -23,6 +23,7 @@ The reader repeats the [feasibility check](../docs/diagnostics.md#feasibility-ch
 | --- | --- |
 | `--max-seconds <1-3600>` | The workload exits with code 3 after this time. The default is 300. |
 | `--ignore-stop` | The workload ignores the stop signal. Use it to test a forced stop. |
+| `--no-ready` | The workload runs but does not write the ready line. Use it to test a failed start. |
 
 To disable diagnostics, set `DOTNET_EnableDiagnostics=0` before the workload starts. The runtime reads this variable before any managed code runs.
 
