@@ -15,3 +15,16 @@ workspace = true
 [dependencies]
 # Parses the command line and prints the help and version text.
 clap.workspace = true
+# Holds everything that the daemon does.
+overclock-engine = { path = "../engine" }
+overclock-protocol.workspace = true
+# `rt-multi-thread` runs the tasks of the daemon on all processor cores.
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+# Writes the log of the daemon to standard error.
+tracing-subscriber.workspace = true
+
+# Cargo builds these for the tests only.
+[dev-dependencies]
+# Sends SIGTERM. The standard library can only send SIGKILL.
+rustix.workspace = true
+tempfile.workspace = true

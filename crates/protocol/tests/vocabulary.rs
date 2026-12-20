@@ -69,6 +69,19 @@ fn secrets_are_64_lowercase_hexadecimal_characters() {
 }
 
 #[test]
+fn random_bytes_become_the_secret_with_the_same_digits() {
+    let mut bytes = [0; 32];
+    bytes[0] = 0x0f;
+    bytes[31] = 0xa0;
+    let text = format!("0f{}a0", "00".repeat(30));
+
+    let secret = Secret::from_random(bytes);
+
+    assert_eq!(secret.expose(), text);
+    assert_eq!(secret, Secret::new(text).expect("a valid secret"));
+}
+
+#[test]
 fn secrets_are_equal_only_when_every_character_is_equal() {
     let secret = |text: String| Secret::new(text).expect("a valid secret");
     let zeros = || secret("0".repeat(64));

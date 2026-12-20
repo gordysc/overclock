@@ -42,7 +42,25 @@ The [Makefile](https://github.com/gordysc/overclock/blob/master/Makefile) has sh
 | Desktop with hot reload | `pnpm --dir apps/desktop tauri dev` | `make app/run` |
 | Frontend in a browser | `pnpm --dir apps/desktop dev` | `make app/web` |
 | Command line | `cargo run -- --version` | `make cli/run ARGS=--version` |
+| Engine | `cargo run -- daemon` | `make cli/run ARGS=daemon` |
 | Collector | `dotnet run --project collector/Overclock.Collector -- --version` | `make collector/run ARGS=--version` |
+
+### Run the engine
+
+`overclock daemon` runs the engine in the foreground and writes its log to standard error. It stops on Ctrl+C, on SIGTERM and after two minutes without a client. One engine runs for each runtime directory. A second one waits 10 seconds for the first one to finish, and then exits with an error.
+
+The engine uses these directories. It creates an absent one with mode 0700, and refuses one that another user can open.
+
+| Directory | Path | Content |
+| --- | --- | --- |
+| Runtime | `$XDG_RUNTIME_DIR/overclock`, or `/run/user/<uid>/overclock` | The socket, the engine lock and the management secret. Each run writes a new secret. |
+| Data | `$XDG_DATA_HOME/overclock`, or `~/.local/share/overclock` | The writer lock. |
+
+To keep a development engine apart from your own, give both directories as absolute paths. Use a short runtime path, because Linux limits the path of a socket to 107 bytes.
+
+```sh
+cargo run -- daemon --runtime-dir /tmp/overclock-dev/run --data-dir /tmp/overclock-dev/data
+```
 
 ## Check a change
 
