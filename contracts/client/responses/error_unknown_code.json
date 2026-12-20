@@ -1,0 +1,9 @@
+{
+  "schema": "client",
+  "major": 1,
+  "request_id": "r-1",
+  "error": {
+    "code": "added_later",
+    "message": "A later minor version has this code."
+  }
+}

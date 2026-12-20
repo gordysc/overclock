@@ -1,0 +1,10 @@
+{
+  "schema": "client",
+  "major": 1,
+  "request_id": "r-1",
+  "error": {
+    "code": "overloaded",
+    "message": "x",
+    "retry_after_ms": 600001
+  }
+}

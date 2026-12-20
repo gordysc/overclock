@@ -1,0 +1,10 @@
+{
+  "schema": "client",
+  "major": 1,
+  "request_id": "r-2",
+  "timeout_ms": 5000,
+  "operation": {
+    "type": "cancel",
+    "request_id": "r-1"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "schema": "client",
+  "major": 1,
+  "subscription_id": "s-1",
+  "sequence": 1,
+  "update": {
+    "type": "snapshot",
+    "state": {
+      "rows": [
+        1
+      ]
+    }
+  }
+}

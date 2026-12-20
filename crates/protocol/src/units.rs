@@ -37,6 +37,7 @@ macro_rules! integer_type {
         #[derive(
             Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
         )]
+        #[cfg_attr(test, derive(specta::Type), specta(type = specta_typescript::Number))]
         #[serde(try_from = "u64")]
         pub struct $name(u64);
 
@@ -91,6 +92,12 @@ integer_type!(
     MAX_JSON_INTEGER
 );
 integer_type!(
+    /// A position in the UI, in microseconds from the start of the time axis.
+    RelativeMicros,
+    0,
+    MAX_JSON_INTEGER
+);
+integer_type!(
     /// Counts the processes that one target had. A restart starts a new generation.
     TargetGeneration,
     1,
@@ -118,6 +125,7 @@ macro_rules! time_type {
         #[derive(
             Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
         )]
+        #[cfg_attr(test, derive(specta::Type))]
         #[serde(try_from = "String", into = "String")]
         pub struct $name(i64);
 

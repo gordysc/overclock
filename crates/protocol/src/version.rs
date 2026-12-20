@@ -8,6 +8,7 @@ use crate::ids::Feature;
 
 /// The version of one schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 pub struct ProtocolVersion {
     /// Changes when an older peer cannot read the messages. Peers need the same major version.
     pub major: u32,
@@ -17,6 +18,7 @@ pub struct ProtocolVersion {
 
 /// What one peer can do, or what both peers can do after [`negotiate`](Self::negotiate).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 pub struct Capabilities {
     /// The schema version.
     pub version: ProtocolVersion,
