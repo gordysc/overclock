@@ -21,6 +21,8 @@ A temporary Linux x64 console probe launched a disposable child, waited for read
 
 Packages were Microsoft.Diagnostics.NETCore.Client 0.2.750501 and Microsoft.Diagnostics.Tracing.TraceEvent 4.0.2. The results cover only the .NET 11 collector and target combination. They do not establish performance, symbol coverage for real projects, Aspire interoperability or other OS support. The Aspire CLI 13.6.0 command options below were checked locally via help. Validate real JSON fixtures before committing to version support.
 
+The [profiling fixtures](https://github.com/gordysc/overclock/blob/master/fixtures/README.md) repeat this check in CI and on a development machine.
+
 ## Attach to a running app
 
 ### Standalone .NET

@@ -1,0 +1,3 @@
+<Project>
+  <Import Project="../collector/Directory.Packages.props" />
+</Project>

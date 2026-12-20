@@ -129,4 +129,4 @@ jobs:
           global-json-file: global.json
           skip-lts-prepass: true
       - run: dotnet build collector
-      - run: dotnet test --solution collector/Overclock.Collector.slnx --no-build
+      - run: dotnet test --solution collector/Overclock.Collector.slnx --no-build --output Detailed

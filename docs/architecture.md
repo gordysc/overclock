@@ -58,7 +58,7 @@ Start with one Cargo workspace, one frontend and one .NET solution. These are pr
 | `crates/engine/src/analysis` | Compute route summaries, trees, findings and comparisons from a bounded evidence snapshot. No process access. |
 | `crates/mcp` | Register scoped tools, validate inputs and project engine results into bounded MCP output. |
 | `collector/Overclock.Collector` | Discover runtimes, stream counters, record and decode EventPipe, resolve frames. No access to the catalog or grants. |
-| `contracts`, `fixtures` | [Wire contract](https://github.com/gordysc/overclock/blob/master/contracts/README.md), worker message schemas, golden cross-language payloads, sanitized Aspire transcripts and repeatable test workloads. |
+| `contracts`, `fixtures` | [Wire contract](https://github.com/gordysc/overclock/blob/master/contracts/README.md), worker message schemas, golden cross-language payloads, sanitized Aspire transcripts and [repeatable test workloads](https://github.com/gordysc/overclock/blob/master/fixtures/README.md). |
 
 ### Lifetime and interfaces
 
