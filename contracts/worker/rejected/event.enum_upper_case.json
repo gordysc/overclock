@@ -1,0 +1,1 @@
+{"schema": "worker", "major": 1, "sequence": 7, "event": {"type": "gap", "missing": {"first": 4, "last": 6}, "reason": "QUEUE_FULL"}}
