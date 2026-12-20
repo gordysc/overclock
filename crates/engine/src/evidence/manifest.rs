@@ -5,9 +5,12 @@ use overclock_protocol::units::{Count, RelativeNanos, TargetGeneration, UtcNanos
 use overclock_protocol::version::ProtocolVersion;
 use overclock_protocol::worker::{ClockAnchor, FaultCode, Finished, Outcome};
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
-use super::block::BlockEntry;
-use super::range::TimeRange;
+use super::block::{self, BlockEntry, BlockKind, CaptureKey, hex, sha256};
+use super::context::Context;
+use super::error::{Damage, EvidenceError};
+use super::range::{self, TimeRange};
 
 /// The version of the manifest format.
 pub(super) const FORMAT: u32 = 1;
@@ -20,9 +23,9 @@ pub enum CaptureState {
     Recording,
     /// All members are complete.
     Ready,
-    /// Some data is missing, and at least one member has samples.
+    /// Some data is missing, and at least one member has samples or counters.
     Partial,
-    /// No samples survived.
+    /// Data is missing, and no samples and no counters survived.
     Failed,
 }
 
@@ -75,6 +78,16 @@ pub struct Manifest {
     pub members: Vec<ManifestMember>,
 }
 
+impl Manifest {
+    /// Returns the capture that the manifest is about.
+    pub(super) fn key(&self) -> CaptureKey {
+        CaptureKey {
+            workspace: self.workspace.clone(),
+            capture_id: self.capture_id.clone(),
+        }
+    }
+}
+
 /// One recorded process of a capture.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ManifestMember {
@@ -88,10 +101,15 @@ pub struct ManifestMember {
     pub bound: ClockAnchor,
     /// The end, with the clocks and the lost events that the worker reported.
     pub end: MemberEnd,
-    /// The messages that the worker dropped.
-    pub dropped_messages: u64,
-    /// The messages that the store refused or could not save.
+    /// The messages that the worker dropped. Absent when the number is unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dropped_messages: Option<u64>,
+    /// The messages that the store refused or could not save. After an interruption, these are only
+    /// the blocks that are missing or broken in front of the last block that the store found.
     pub lost_blocks: u64,
+    /// The time of the saved counters. Absent in a capture of version 1 of the catalog.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<Context>,
     /// The saved blocks in the order of their sequence.
     pub blocks: Vec<BlockEntry>,
 }
@@ -104,6 +122,8 @@ pub enum MemberEnd {
     Finished(Finished),
     /// The worker or the target failed first.
     Faulted(FaultCode),
+    /// The engine stopped during the recording. A later start recovered the saved blocks.
+    Interrupted,
 }
 
 impl ManifestMember {
@@ -117,24 +137,65 @@ impl ManifestMember {
         };
         finished.outcome == Outcome::Complete
             && finished.events_lost.is_none_or(|lost| lost == Count::MIN)
-            && self.dropped_messages == 0
+            && self.dropped_messages == Some(0)
             && self.lost_blocks == 0
     }
 
     /// Returns the time from the first saved sample to just after the last one.
     pub fn extent(&self) -> Option<TimeRange> {
-        let extents = || self.blocks.iter().filter_map(|block| block.header.extent);
-        let start = extents().map(TimeRange::start).min()?;
-        let end = extents().map(TimeRange::end).max()?;
-        TimeRange::new(start, end).ok()
+        let headers = self.blocks.iter().map(|block| &block.header);
+        let samples = headers.filter(|header| header.kind == BlockKind::Samples);
+        let extents: Vec<_> = samples.filter_map(|header| header.extent).collect();
+        range::span(&extents)
     }
+
+    /// Returns whether a block has samples or counters.
+    fn has_evidence(&self) -> bool {
+        self.blocks
+            .iter()
+            .any(|block| block.header.extent.is_some())
+    }
+}
+
+/// The content of a manifest file. The checksum shows damage also before the catalog has the
+/// checksum of the file.
+#[derive(Serialize, Deserialize)]
+struct Sealed<'a> {
+    /// The SHA-256 of `manifest` in hexadecimal digits.
+    sha256: String,
+    /// The JSON of the manifest.
+    #[serde(borrow)]
+    manifest: &'a RawValue,
+}
+
+/// Creates the content of a manifest file.
+pub(super) fn encode(manifest: &Manifest) -> Result<Vec<u8>, EvidenceError> {
+    let seal = || {
+        let manifest = serde_json::value::to_raw_value(manifest)?;
+        let sha256 = hex(&sha256(manifest.get().as_bytes()));
+        serde_json::to_vec(&Sealed {
+            sha256,
+            manifest: &manifest,
+        })
+    };
+    seal().map_err(|_| EvidenceError::Invalid("no JSON form"))
+}
+
+/// Checks the content of a manifest file.
+pub(super) fn decode(file: &[u8]) -> Result<Manifest, Damage> {
+    let sealed: Sealed<'_> = serde_json::from_slice(file).map_err(|_| Damage::Corrupt)?;
+    let json = sealed.manifest.get().as_bytes();
+    if hex(&sha256(json)) != sealed.sha256 {
+        return Err(Damage::Corrupt);
+    }
+    block::parse(json, FORMAT)
 }
 
 /// Returns the state of a capture with these members.
 pub(super) fn state_of(members: &[ManifestMember]) -> CaptureState {
     if members.iter().all(ManifestMember::is_complete) {
         CaptureState::Ready
-    } else if members.iter().any(|member| member.extent().is_some()) {
+    } else if members.iter().any(ManifestMember::has_evidence) {
         CaptureState::Partial
     } else {
         CaptureState::Failed

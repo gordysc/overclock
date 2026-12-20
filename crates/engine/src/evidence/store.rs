@@ -10,6 +10,7 @@ use super::clock::{Clock, SystemClock};
 use super::directory::DataDirectory;
 use super::error::EvidenceError;
 use super::files::{Disk, PrivateFiles, SystemDisk};
+use super::live::{LiveLimits, LiveRing};
 use super::recording::{CaptureStart, Recording};
 use super::snapshot::{self, CaptureSnapshot, CaptureSummary};
 
@@ -22,6 +23,8 @@ pub struct StoreOptions {
     pub disk: Arc<dyn Disk>,
     /// The source of the start and end times of captures.
     pub clock: Arc<dyn Clock>,
+    /// The limits of the live ring.
+    pub live_limits: LiveLimits,
 }
 
 impl Default for StoreOptions {
@@ -31,6 +34,7 @@ impl Default for StoreOptions {
             reserve_bytes: 1024 * 1024 * 1024,
             disk: Arc::new(SystemDisk),
             clock: Arc::new(SystemClock),
+            live_limits: LiveLimits::default(),
         }
     }
 }
@@ -51,6 +55,8 @@ pub struct EvidenceStore {
     pub(super) catalog: Arc<Catalog>,
     /// The source of the start and end times of captures.
     pub(super) clock: Arc<dyn Clock>,
+    /// The newest counters of all targets.
+    pub(super) live: Arc<LiveRing>,
 }
 
 impl EvidenceStore {
@@ -68,10 +74,20 @@ impl EvidenceStore {
     /// little free space for a necessary write, or when a file or the database fails.
     pub fn open(data: DataDirectory, options: StoreOptions) -> Result<Self, EvidenceError> {
         let files = PrivateFiles::open(data, options.disk, options.reserve_bytes)?;
+        let catalog = Catalog::open(files)?;
         Ok(Self {
-            catalog: Arc::new(Catalog::open(files)?),
+            catalog: Arc::new(catalog),
+            live: Arc::new(LiveRing::new(
+                options.live_limits,
+                Arc::clone(&options.clock),
+            )),
             clock: options.clock,
         })
+    }
+
+    /// Returns the live ring. A capture copies its counters from here.
+    pub fn live(&self) -> &LiveRing {
+        &self.live
     }
 
     /// Returns whether the store accepts writes.
@@ -79,14 +95,17 @@ impl EvidenceStore {
         self.catalog.access()
     }
 
-    /// Starts a capture.
+    /// Starts a capture and saves the last 60 seconds of live counters of its members.
+    ///
+    /// The end of the capture saves the counters since then. A counter that the store cannot save
+    /// never stops the capture. The manifest shows the missing time.
     ///
     /// # Errors
     ///
     /// Returns [`EvidenceError::AlreadyExists`] when the workspace has a capture with this ID, and
     /// [`EvidenceError::LowDisk`] when the disk has too little free space.
     pub fn begin(&self, start: CaptureStart) -> Result<Recording, EvidenceError> {
-        Recording::begin(Arc::clone(&self.catalog), Arc::clone(&self.clock), start)
+        Recording::begin(self, start)
     }
 
     /// Lists at most `limit` captures of a workspace, the newest first.

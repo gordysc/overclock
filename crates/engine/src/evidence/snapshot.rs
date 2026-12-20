@@ -2,28 +2,25 @@
 
 use std::sync::Arc;
 
-use overclock_protocol::frame::MAX_PAYLOAD_BYTES;
 use overclock_protocol::ids::{CaptureId, WorkspaceId};
 use overclock_protocol::units::UtcNanos;
 use overclock_protocol::worker::{Dictionary, SampleBlock};
 use rusqlite::{OptionalExtension, ffi, params};
 use serde::de::DeserializeOwned;
 
-use super::block::{self, BlockEntry, BlockKind, sha256};
+use super::block::{self, BlockEntry, BlockKind, CaptureKey, sha256};
 use super::catalog::Catalog;
+use super::context;
 use super::error::{Damage, EvidenceError};
+use super::live::LivePayload;
 use super::manifest::{self, CaptureState, Manifest, ManifestMember};
 use super::range::TimeRange;
-use super::recording::directory;
 
 #[cfg(test)]
 mod tests;
 
 /// The largest manifest. The limits of a recording keep each manifest below it.
-const MAX_MANIFEST_BYTES: usize = 64 * 1024 * 1024;
-
-/// The largest block file. zstd adds less than 1% to content that it cannot compress.
-const MAX_BLOCK_BYTES: usize = 2 * MAX_PAYLOAD_BYTES;
+pub(super) const MAX_MANIFEST_BYTES: usize = 64 * 1024 * 1024;
 
 /// One capture in a list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,14 +56,14 @@ pub struct DamagedBlock {
 pub struct CaptureSnapshot {
     /// The catalog and the files.
     catalog: Arc<Catalog>,
-    /// The directory of the capture.
-    directory: String,
+    /// The name of the capture.
+    key: CaptureKey,
     /// The manifest of the revision.
     manifest: Manifest,
 }
 
 /// Returns the error for a row that this version did not write.
-fn invalid_row() -> EvidenceError {
+pub(super) fn invalid_row() -> EvidenceError {
     EvidenceError::Database(ffi::SQLITE_CORRUPT)
 }
 
@@ -123,18 +120,22 @@ impl CaptureSnapshot {
             return Err(EvidenceError::NotCommitted(state));
         };
 
-        let directory = directory("captures", workspace, capture);
-        let path = format!("{directory}/{}", manifest::file_name(revision as u64));
+        let key = CaptureKey {
+            workspace: workspace.clone(),
+            capture_id: capture.clone(),
+        };
+        let name = manifest::file_name(revision as u64);
+        let path = format!("{}/{name}", key.directory("captures"));
         let content = catalog.files().read_file(&path, MAX_MANIFEST_BYTES);
         let manifest = content.map_err(Damage::from).and_then(|content| {
             if sha256(&content) != hash {
                 return Err(Damage::Corrupt);
             }
-            block::parse(&content, manifest::FORMAT)
+            manifest::decode(&content)
         });
         Ok(Self {
             catalog: Arc::clone(catalog),
-            directory,
+            key,
             manifest: manifest.map_err(EvidenceError::Damaged)?,
         })
     }
@@ -175,12 +176,61 @@ impl CaptureSnapshot {
         member: usize,
         range: TimeRange,
     ) -> Result<impl Iterator<Item = Result<SampleBlock, DamagedBlock>>, EvidenceError> {
+        let blocks = self.blocks_in(member, BlockKind::Samples, range)?;
+        Ok(blocks.into_iter().filter_map(move |entry| {
+            let mut block = match self.load(entry) {
+                Ok(block) => block,
+                Err(damaged) => return Some(Err(damaged)),
+            };
+            clip(&mut block, range);
+            (!block.offsets_ns.is_empty()).then_some(Ok(block))
+        }))
+    }
+
+    /// Finds the saved live counters of a member in a range, block by block.
+    ///
+    /// The result has the counters whose interval has a moment in the range, and each gap of a block
+    /// that the store reads for them. [`ManifestMember::context`] shows the time without counters.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvidenceError::NotFound`] when the capture has no such member, and an error when
+    /// the database fails.
+    pub fn counters(
+        &self,
+        member: usize,
+        range: TimeRange,
+    ) -> Result<impl Iterator<Item = Result<Vec<LivePayload>, DamagedBlock>>, EvidenceError> {
+        let blocks = self.blocks_in(member, BlockKind::Context, range)?;
+        Ok(blocks.into_iter().map(move |entry| {
+            let mut items: Vec<LivePayload> = self.load(entry)?;
+            items.retain(|item| match item {
+                LivePayload::Counters(counters) => {
+                    let interval = context::interval(counters);
+                    range.overlaps(interval.start().get(), interval.end().get())
+                }
+                LivePayload::Gap(_) => true,
+            });
+            Ok(items)
+        }))
+    }
+
+    /// Returns the blocks of one kind that overlap a range, in the order of their start.
+    ///
+    /// A block without a time has only gaps, which can be at any time.
+    fn blocks_in(
+        &self,
+        member: usize,
+        kind: BlockKind,
+        range: TimeRange,
+    ) -> Result<Vec<&BlockEntry>, EvidenceError> {
         let facts = self.member(member)?;
         let reader = self.catalog.reader()?;
         let mut statement = reader.prepare(
             "SELECT sequence FROM block
              WHERE workspace_id = ?1 AND capture_id = ?2 AND member_index = ?3
-                AND kind = 'samples' AND start_ns < ?5 AND end_ns > ?4 AND ?4 < ?5
+                AND kind = ?6 AND ?4 < ?5
+                AND (start_ns IS NULL OR (start_ns < ?5 AND end_ns > ?4))
              ORDER BY start_ns, sequence",
         )?;
         let parameters = params![
@@ -189,6 +239,7 @@ impl CaptureSnapshot {
             member as i64,
             range.start().get(),
             range.end().get(),
+            kind.as_str(),
         ];
         let sequences = statement.query_map(parameters, |row| row.get::<_, i64>(0))?;
         let mut blocks = Vec::new();
@@ -199,14 +250,7 @@ impl CaptureSnapshot {
                 .binary_search_by_key(&sequence, |entry| entry.header.sequence);
             blocks.push(&facts.blocks[found.map_err(|_| invalid_row())?]);
         }
-        Ok(blocks.into_iter().filter_map(move |entry| {
-            let mut block = match self.load(entry) {
-                Ok(block) => block,
-                Err(damaged) => return Some(Err(damaged)),
-            };
-            clip(&mut block, range);
-            (!block.offsets_ns.is_empty()).then_some(Ok(block))
-        }))
+        Ok(blocks)
     }
 
     /// Returns the facts about a member.
@@ -219,15 +263,7 @@ impl CaptureSnapshot {
 
     /// Reads one block. It must be exactly the block of the manifest.
     fn load<T: DeserializeOwned>(&self, entry: &BlockEntry) -> Result<T, DamagedBlock> {
-        let path = format!("{}/{}", self.directory, entry.header.file_name());
-        let file = self.catalog.files().read_file(&path, MAX_BLOCK_BYTES);
-        let message = file.map_err(Damage::from).and_then(|file| {
-            let (found, raw) = block::decode(&file)?;
-            if found != *entry {
-                return Err(Damage::Corrupt);
-            }
-            serde_json::from_slice(&raw).map_err(|_| Damage::Corrupt)
-        });
+        let message = block::load(self.catalog.files(), &self.key, entry);
         message.map_err(|reason| DamagedBlock {
             member: entry.header.member,
             sequence: entry.header.sequence,

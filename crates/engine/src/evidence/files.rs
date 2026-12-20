@@ -45,8 +45,8 @@ pub enum WriteStep {
 }
 
 impl WriteStep {
-    /// Returns whether the step can use the reserve. The end of a capture can, because its size is
-    /// small and the evidence is lost without it.
+    /// Returns whether the step can use the reserve. The end of a capture can, because the evidence
+    /// is lost without it.
     const fn can_use_reserve(self) -> bool {
         matches!(
             self,
@@ -193,6 +193,12 @@ impl PrivateFiles {
             let _ = fs::remove_dir(&path);
             EvidenceError::io(entry.as_ref(), error)
         })
+    }
+
+    /// Returns whether a private directory exists. A link or a directory that is not private gives
+    /// an error.
+    pub(super) fn has_directory(&self, entry: &str) -> Result<bool, EvidenceError> {
+        self.is_private(entry, Kind::Directory)
     }
 
     /// Returns whether a private file exists. A file that is not private gives an error.

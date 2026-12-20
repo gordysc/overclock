@@ -5,6 +5,14 @@ use overclock_protocol::units::MonotonicNanos;
 
 use super::*;
 
+/// The capture `c` of a workspace.
+fn capture(workspace: &str) -> CaptureKey {
+    CaptureKey {
+        workspace: WorkspaceId::new(workspace).expect("a valid ID"),
+        capture_id: CaptureId::new("c").expect("a valid ID"),
+    }
+}
+
 fn header() -> BlockHeader {
     let time = |nanos| MonotonicNanos::new(nanos).expect("a valid time");
     BlockHeader {
@@ -31,27 +39,30 @@ fn seal(content: &[u8]) -> Vec<u8> {
 
 #[test]
 fn a_block_keeps_its_header_and_its_message() {
-    let (entry, file) = encode(header(), &["first", "second"]).expect("a small message");
+    let (entry, file) =
+        encode(&capture("w"), header(), &["first", "second"]).expect("a small message");
     assert_eq!(entry.byte_length, file.len());
     assert_eq!((entry.header.format, entry.header.raw_length), (1, 18));
     assert_eq!(entry.header.file_name(), "3-000007.block");
     let raw = br#"["first","second"]"#.to_vec();
-    assert_eq!(decode(&file), Ok((entry, raw)));
+    assert_eq!(decode(&capture("w"), &file), Ok((entry, raw)));
+    assert_eq!(decode(&capture("W"), &file), Err(Damage::Corrupt));
 
-    let large = encode(header(), &"x".repeat(MAX_PAYLOAD_BYTES - 1));
+    let large = encode(&capture("w"), header(), &"x".repeat(MAX_PAYLOAD_BYTES - 1));
     assert!(
         matches!(large, Err(EvidenceError::Invalid(_))),
         "the quotes are too much"
     );
-    encode(header(), &"x".repeat(MAX_PAYLOAD_BYTES - 2)).expect("the largest message");
+    encode(&capture("w"), header(), &"x".repeat(MAX_PAYLOAD_BYTES - 2))
+        .expect("the largest message");
 }
 
 #[test]
 fn no_damage_passes_the_check() {
-    let (_, file) = encode(header(), &["first", "second"]).expect("a small message");
+    let (_, file) = encode(&capture("w"), header(), &["first", "second"]).expect("a small message");
     for length in 0..file.len() {
         assert_eq!(
-            decode(&file[..length]),
+            decode(&capture("w"), &file[..length]),
             Err(Damage::Corrupt),
             "{length} bytes"
         );
@@ -60,7 +71,7 @@ fn no_damage_passes_the_check() {
         if length == file.len() - 32 {
             continue;
         }
-        let sealed = decode(&seal(&file[..length]));
+        let sealed = decode(&capture("w"), &seal(&file[..length]));
         assert!(
             sealed.is_err(),
             "{length} bytes with a checksum: {sealed:?}"
@@ -71,11 +82,11 @@ fn no_damage_passes_the_check() {
         let mut changed = file.clone();
         changed[index] ^= 1 << bit;
         assert_eq!(
-            decode(&changed),
+            decode(&capture("w"), &changed),
             Err(Damage::Corrupt),
             "bit {bit} of byte {index}"
         );
-        let _ = decode(&seal(&changed[..content]));
+        let _ = decode(&capture("w"), &seal(&changed[..content]));
     }
 }
 
@@ -83,7 +94,7 @@ fn no_damage_passes_the_check() {
 fn a_false_header_is_refused_before_the_allocation() {
     let json = |format: u32, raw_length: usize| {
         format!(
-            r#"{{"format":{format},"kind":"samples","member":0,"sequence":1,"samples":1,"raw_length":{raw_length}}}"#
+            r#"{{"workspace":"w","capture_id":"c","format":{format},"kind":"samples","member":0,"sequence":1,"samples":1,"raw_length":{raw_length}}}"#
         )
     };
     let content = vec![b' '; 10_000_000];
@@ -108,7 +119,8 @@ fn a_false_header_is_refused_before_the_allocation() {
         (file(r#"{"format":2}"#, &[]), Damage::UnsupportedFormat),
     ];
     for (index, (file, expected)) in cases.into_iter().enumerate() {
-        let used = measure(|| assert_eq!(decode(&file), Err(expected), "case {index}"));
+        let used =
+            measure(|| assert_eq!(decode(&capture("w"), &file), Err(expected), "case {index}"));
         assert!(used.bytes_max < 10_000, "case {index}: {used:?}");
     }
 }

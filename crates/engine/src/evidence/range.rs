@@ -71,3 +71,10 @@ impl TimeRange {
         first < after && start < after && (end > first || start >= first)
     }
 }
+
+/// Returns the range from the first start to the last end, or `None` without ranges.
+pub(super) fn span(ranges: &[TimeRange]) -> Option<TimeRange> {
+    let start = ranges.iter().map(|range| range.start).min()?;
+    let end = ranges.iter().map(|range| range.end).max()?;
+    Some(TimeRange { start, end })
+}

@@ -39,7 +39,10 @@ pub(super) const TRANSACTION_BYTES: u64 = 1024 * 1024;
 /// The steps from an empty database to the current schema. Step `n` gives version `n + 1`.
 ///
 /// Never change a released step. Add a new one at the end.
-pub(super) const MIGRATIONS: &[&str] = &[include_str!("catalog/001_captures.sql")];
+pub(super) const MIGRATIONS: &[&str] = &[
+    include_str!("catalog/001_captures.sql"),
+    include_str!("catalog/002_context.sql"),
+];
 
 /// The open database.
 ///
@@ -117,9 +120,18 @@ impl Catalog {
         step: WriteStep,
         work: impl FnOnce(&Transaction<'_>) -> Result<T, EvidenceError>,
     ) -> Result<T, EvidenceError> {
+        self.write_large((step, 0), work)
+    }
+
+    /// Runs `work` in one transaction that needs the given bytes above [`TRANSACTION_BYTES`].
+    pub(super) fn write_large<T>(
+        &self,
+        need: (WriteStep, u64),
+        work: impl FnOnce(&Transaction<'_>) -> Result<T, EvidenceError>,
+    ) -> Result<T, EvidenceError> {
         let writer = self.writer.as_ref().ok_or(EvidenceError::ReadOnly)?;
         let mut connection = writer.lock().expect("catalog writer lock poisoned");
-        transact(&self.files, &mut connection, (step, 0), work)
+        transact(&self.files, &mut connection, need, work)
     }
 
     /// Opens a connection that can only read. It never waits for the writer.
