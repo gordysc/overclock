@@ -109,11 +109,17 @@ pub struct BlockEntry {
 }
 
 impl BlockHeader {
-    /// Returns the name of the file in the directory of the capture. Only this function
-    /// has this rule.
+    /// Returns the name of the file in the directory of the capture. Only this function and
+    /// [`position`] have this rule.
     pub(super) fn file_name(&self) -> String {
         format!("{}-{:06}.block", self.member, self.sequence)
     }
+}
+
+/// Returns the member and the sequence in the name of a block file.
+pub(super) fn position(file_name: &str) -> Option<(usize, u64)> {
+    let (member, sequence) = file_name.strip_suffix(".block")?.split_once('-')?;
+    Some((member.parse().ok()?, sequence.parse().ok()?))
 }
 
 /// Reads JSON that has the version of its format in the field `format`.

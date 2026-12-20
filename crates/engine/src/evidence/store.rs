@@ -12,6 +12,7 @@ use super::error::EvidenceError;
 use super::files::{Disk, PrivateFiles, SystemDisk};
 use super::live::{LiveLimits, LiveRing};
 use super::recording::{CaptureStart, Recording};
+use super::recovery::{self, RecoveryReport};
 use super::snapshot::{self, CaptureSnapshot, CaptureSummary};
 
 /// The settings of an [`EvidenceStore`].
@@ -57,6 +58,8 @@ pub struct EvidenceStore {
     pub(super) clock: Arc<dyn Clock>,
     /// The newest counters of all targets.
     pub(super) live: Arc<LiveRing>,
+    /// What the open found after a crash.
+    recovery: RecoveryReport,
 }
 
 impl EvidenceStore {
@@ -64,6 +67,9 @@ impl EvidenceStore {
     ///
     /// An older catalog gets a backup in `backups` and then the current schema. The store never
     /// changes a catalog of a newer version or of another program.
+    ///
+    /// The open then recovers each capture that did not end, because the engine stopped. See
+    /// [`recovery`](Self::recovery). A catalog of a newer version gets no recovery.
     ///
     /// The store and its recordings keep `data`, so no other engine can write until all of them
     /// close.
@@ -75,6 +81,10 @@ impl EvidenceStore {
     pub fn open(data: DataDirectory, options: StoreOptions) -> Result<Self, EvidenceError> {
         let files = PrivateFiles::open(data, options.disk, options.reserve_bytes)?;
         let catalog = Catalog::open(files)?;
+        let recovery = match catalog.access() {
+            Access::ReadWrite => recovery::run(&catalog, options.clock.as_ref())?,
+            Access::ReadOnly => RecoveryReport::default(),
+        };
         Ok(Self {
             catalog: Arc::new(catalog),
             live: Arc::new(LiveRing::new(
@@ -82,7 +92,13 @@ impl EvidenceStore {
                 Arc::clone(&options.clock),
             )),
             clock: options.clock,
+            recovery,
         })
+    }
+
+    /// Returns what the open recovered, and what it left alone.
+    pub fn recovery(&self) -> &RecoveryReport {
+        &self.recovery
     }
 
     /// Returns the live ring. A capture copies its counters from here.

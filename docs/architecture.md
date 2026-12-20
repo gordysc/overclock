@@ -108,12 +108,21 @@ The store keeps these entries in the data directory. Only the owner can open the
 | `backups/catalog-v<version>.db` | The catalog before a migration. |
 | `staging/<workspace>/<capture>` | A capture that records, with the raw trace in `scratch`. |
 | `captures/<workspace>/<capture>` | A finished capture: its blocks and `manifest-<revision>.json`. |
+| `quarantine/<workspace>/<capture>` | Files that a recovery could not use. |
 
 A block file is `<member>-<sequence>.block`. It names its capture and ends with a checksum, so it proves its own content without a manifest. A manifest also has a checksum of its content. The blocks are the truth. The rows in `block` and `metric` are an index that the commit writes from them. A counter without a value has no value in `metric`, never a zero.
 
-**Commit protocol** — Allocate a staging directory and a recording row. Persist blocks to temporary files, flush, verify checksums and atomically rename on the same volume. Publish the manifest, move the directory to `captures`, then commit the final state and the indexes in one transaction. Readers see only committed revisions. After a crash reconcile staging directories, quarantine broken blocks, recover verified ranges as partial and delete orphan scratch traces. Never reopen raw files supplied by an agent. Use versioned migrations with a backup and read-only mode for a newer catalog.
+**Commit protocol** — Allocate a staging directory and a recording row. Persist blocks to temporary files, flush, verify checksums and atomically rename on the same volume. Publish the manifest, move the directory to `captures`, then commit the final state and the indexes in one transaction. Readers see only committed revisions. Use versioned migrations with a backup and read-only mode for a newer catalog.
 
-**Defaults to measure** — Keep ten minutes of live context in a 128 MiB total ring, evicting oldest data on either limit. A capture pins the counters from 60 seconds before its request to its end. Persist selected recordings only. Default to 2 GiB or seven days for unpinned captures. Evict oldest unpinned first, account for scratch space separately and refuse new recordings before a low-disk reserve of 1 GiB is crossed. The end of a capture can use the reserve. A pin prevents automatic deletion. Explicit deletion removes blocks, derived caches and references. Use owner-only storage and platform disk encryption where available. Deletion is logical, with no guarantee of forensic erasure. Disable analytics, automatic uploads and remote symbol downloads.
+**Recovery** — The store runs it each time it opens, before it accepts a request. This is safe because only the owner of the writer lock can open the store. For each capture that still says `recording`:
+
+1. If its manifest and all its blocks are correct, commit it as it is.
+2. If not, keep the correct blocks and write a new manifest. The state is partial, and the end of each member is `interrupted`. The number of messages that the worker dropped is then unknown, not zero.
+3. Move each broken block to `quarantine`, with the samples that use a lost dictionary. If nothing usable is left, the state is failed.
+
+The recovery also removes scratch traces, temporary files and staging directories without a capture. It reports an entry that it does not know and does not change it. It gives the same result when it stops and runs again. A capture that it cannot recover keeps its state for the next start and does not stop the others. A newer catalog gets no recovery. Never reopen raw files supplied by an agent.
+
+**Defaults to measure** — Keep ten minutes of live context in a 128 MiB total ring, evicting oldest data on either limit. A capture pins the counters from 60 seconds before its request to its end. Persist selected recordings only. Default to 2 GiB or seven days for unpinned captures. Evict oldest unpinned first, account for scratch space separately and refuse new recordings before a low-disk reserve of 1 GiB is crossed. The end of a capture and its recovery can use the reserve. A pin prevents automatic deletion. Explicit deletion removes blocks, derived caches and references. Use owner-only storage and platform disk encryption where available. Deletion is logical, with no guarantee of forensic erasure. Disable analytics, automatic uploads and remote symbol downloads.
 
 ## Build order and release gates
 

@@ -11,6 +11,7 @@ mod live;
 mod manifest;
 mod range;
 mod recording;
+mod recovery;
 mod snapshot;
 mod store;
 
@@ -26,5 +27,6 @@ pub use live::{
 pub use manifest::{CaptureState, Manifest, ManifestMember, MemberEnd};
 pub use range::{InvalidTimeRangeError, TimeRange};
 pub use recording::{Appended, CaptureStart, Recording};
+pub use recovery::{RecoveredCapture, RecoveryReport};
 pub use snapshot::{CaptureSnapshot, CaptureSummary, DamagedBlock};
 pub use store::{Access, EvidenceStore, StoreOptions};

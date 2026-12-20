@@ -180,6 +180,29 @@ impl Member {
         self.stacks.extend(dictionary.stacks.iter().map(|it| it.id));
     }
 
+    /// Adds a block that a recording saved before the engine stopped.
+    ///
+    /// Returns an error when the block uses an ID that no block before it has.
+    pub(super) fn restore(&mut self, entry: BlockEntry, raw: &[u8]) -> Result<(), EvidenceError> {
+        let invalid = |_| EvidenceError::Invalid("a block does not have the message of its kind");
+        match entry.header.kind {
+            BlockKind::Dictionary => {
+                let dictionary = serde_json::from_slice(raw).map_err(invalid)?;
+                self.check_dictionary(&dictionary)?;
+                self.learn(&dictionary);
+            }
+            BlockKind::Samples => {
+                self.check_samples(&serde_json::from_slice(raw).map_err(invalid)?)?;
+            }
+            BlockKind::Context => {
+                let items: Vec<LivePayload> = serde_json::from_slice(raw).map_err(invalid)?;
+                self.intervals.extend(context::intervals(&items));
+            }
+        }
+        self.blocks.push(entry);
+        Ok(())
+    }
+
     /// Returns the error for an ID that no dictionary has.
     fn unknown_id(&self) -> EvidenceError {
         if self.lost_dictionary {

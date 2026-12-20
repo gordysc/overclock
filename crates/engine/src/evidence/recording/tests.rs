@@ -18,6 +18,7 @@ use super::*;
 use crate::evidence::catalog::tests::{Event, FakeDisk, Place, RESERVE, THREE_VERSIONS, mode};
 use crate::evidence::catalog::{MIGRATIONS, TRANSACTION_BYTES};
 use crate::evidence::context::tests::{counters, push};
+use crate::evidence::recovery::tests::check_restart;
 use crate::evidence::{Disk, EvidenceStore, LiveLimits, StoreOptions};
 
 /// The size of the live ring of a test.
@@ -301,10 +302,12 @@ fn a_failure_at_each_step_leaves_a_complete_result_or_a_recording() {
                 let case = format!("{kind} at call {call}, forever: {forever}: {result:?}");
                 drop(place.open(MIGRATIONS).expect("the catalog opens again"));
                 let found = state_on_disk(&place, "w", "c").map(|(state, _)| state);
+                let recovered = check_restart(&place, "w", "c", &case);
                 if disk.take_events().len() <= call {
                     assert_eq!(found, Some(CaptureState::Ready), "{case}");
                     break;
                 }
+                assert_eq!(found.is_some(), recovered.is_some(), "{case}");
                 match result {
                     Ok(state) => {
                         assert_eq!(found, Some(state), "{case}");
