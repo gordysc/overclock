@@ -27,6 +27,9 @@ public sealed class VocabularyTests
         ];
         Check<RequestId>(ids, notIds);
         Check<TargetId>(ids, notIds);
+        Check<BootId>(ids, notIds);
+        Check<StartId>(ids, notIds);
+        Check<RuntimeCookie>(ids, notIds);
         Check<CaptureId>(ids, notIds);
         Check<Feature>(["\"gc_pauses2\"", Quoted(64)], ["\"GC\"", "\"gc-pauses\"", "\"\"", Quoted(65), "null"]);
         Assert.Throws<ArgumentException>(() => new RequestId("é"));
@@ -49,6 +52,7 @@ public sealed class VocabularyTests
         Check<ThreadId>(["0", $"{Max}"], notIntegers);
         Check<Sequence>(["1", $"{Max}"], [.. notIntegers, "0"]);
         Check<TargetGeneration>(["1", $"{Max}"], [.. notIntegers, "0"]);
+        Check<ProcessId>(["1", "2147483647"], [.. notIntegers, "0", "2147483648"]);
         Check<TimeoutMillis>(["1", "600000"], [.. notIntegers, "0", "600001"]);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => new Count(Max + 1));

@@ -61,6 +61,8 @@ public sealed record EventEnvelope(
 /// <summary>What the engine can ask.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(HelloCommand), "hello")]
+[JsonDerivedType(typeof(Enumerate), "enumerate")]
+[JsonDerivedType(typeof(Bind), "bind")]
 [JsonDerivedType(typeof(Stop), "stop")]
 [JsonDerivedType(typeof(Shutdown), "shutdown")]
 public abstract record Command : Message;
@@ -68,6 +70,7 @@ public abstract record Command : Message;
 /// <summary>What a worker can report.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(HelloEvent), "hello")]
+[JsonDerivedType(typeof(Enumerated), "enumerated")]
 [JsonDerivedType(typeof(Bound), "bound")]
 [JsonDerivedType(typeof(Counters), "counters")]
 [JsonDerivedType(typeof(Progress), "progress")]
@@ -83,6 +86,32 @@ public sealed record HelloCommand(ProtocolVersion Version, ImmutableSortedSet<Fe
 {
     public override TargetGeneration? GetGeneration() => null;
 }
+
+/// <summary>
+/// Asks for the .NET processes that the engine can select. With a PID, the worker examines only that process.
+/// </summary>
+public sealed record Enumerate(ProcessId? Pid = null) : Command
+{
+    public override TargetGeneration? GetGeneration() => null;
+}
+
+/// <summary>
+/// Attaches the worker to one process. The worker refuses a different process with the same PID. The cookie is null
+/// when the engine does not know the runtime instance.
+/// </summary>
+public sealed record Bind(
+    TargetId TargetId,
+    TargetGeneration Generation,
+    ProcessIdentity Process,
+    RuntimeCookie? RuntimeCookie = null) : Command
+{
+    public override TargetGeneration? GetGeneration() => Generation;
+}
+
+/// <summary>
+/// Names one process on one machine. A later process with the same PID has a different start or boot.
+/// </summary>
+public sealed record ProcessIdentity(BootId BootId, ProcessId Pid, StartId StartId);
 
 /// <summary>Stops one session. A session that already stopped is not an error.</summary>
 public sealed record Stop(
@@ -122,9 +151,48 @@ public sealed record HelloEvent(ProtocolVersion Version, ImmutableSortedSet<Feat
 /// </summary>
 public sealed record ClockAnchor(MonotonicNanos Monotonic, UtcNanos Utc, RelativeNanos UncertaintyNs);
 
-/// <summary>The worker attached to a target. The anchor gives the clocks at that moment.</summary>
+/// <summary>
+/// Answers the enumerate command with the live processes of the same user. No process of Overclock is in the list.
+/// The worker found the omitted processes too, but did not list them because of its limit.
+/// </summary>
+public sealed record Enumerated(IReadOnlyList<DiscoveredProcess> Processes, Count Omitted) : Event
+{
+    public override TargetGeneration? GetGeneration() => null;
+}
+
+/// <summary>
+/// One process that the worker found. The name is for a person. The process controls it, so never use it as an
+/// identity.
+/// </summary>
+[method: JsonConstructor]
+public readonly record struct DiscoveredProcess(
+    ProcessIdentity Process, string Name, [property: JsonConverter(typeof(UnionConverter<Probe>))] Probe Probe);
+
+/// <summary>Tells whether the worker can attach to a process.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "result")]
+[JsonDerivedType(typeof(ReadyProbe), "ready")]
+[JsonDerivedType(typeof(UnavailableProbe), "unavailable")]
+public abstract record Probe;
+
+/// <summary>The runtime answered and the worker supports it. The cookie names the instance that answered.</summary>
+public sealed record ReadyProbe(string RuntimeVersion, RuntimeCookie RuntimeCookie) : Probe;
+
+/// <summary>
+/// The worker cannot attach now. Programs use the code only. The text is for a person and has no private data from
+/// the target.
+/// </summary>
+public sealed record UnavailableProbe(FaultCode Code, string Message) : Probe;
+
+/// <summary>
+/// The worker attached to a target. The cookie names the runtime instance. The anchor gives the clocks at that
+/// moment.
+/// </summary>
 public sealed record Bound(
-    TargetId TargetId, TargetGeneration Generation, string RuntimeVersion, ClockAnchor Anchor) : Event
+    TargetId TargetId,
+    TargetGeneration Generation,
+    string RuntimeVersion,
+    RuntimeCookie RuntimeCookie,
+    ClockAnchor Anchor) : Event
 {
     public override TargetGeneration? GetGeneration() => Generation;
 }

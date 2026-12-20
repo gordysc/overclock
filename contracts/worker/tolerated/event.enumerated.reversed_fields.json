@@ -1,0 +1,51 @@
+{
+  "event": {
+    "omitted": 3,
+    "processes": [
+      {
+        "probe": {
+          "message": "Check that the process has the same user.",
+          "code": "access_denied",
+          "result": "unavailable"
+        },
+        "name": "Überwachung 日本語",
+        "process": {
+          "start_id": "17",
+          "pid": 1,
+          "boot_id": "7c2d7c39-5f7c-4a0e-9d3b-2f1c8b6a4e10"
+        }
+      },
+      {
+        "probe": {
+          "runtime_cookie": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+          "runtime_version": "11.0.1",
+          "result": "ready"
+        },
+        "name": "Shop.Api",
+        "process": {
+          "start_id": "8234567",
+          "pid": 4711,
+          "boot_id": "7c2d7c39-5f7c-4a0e-9d3b-2f1c8b6a4e10"
+        }
+      },
+      {
+        "probe": {
+          "message": "m",
+          "code": "a_later_code",
+          "result": "unavailable"
+        },
+        "name": "",
+        "process": {
+          "start_id": "start_Z-9",
+          "pid": 2147483647,
+          "boot_id": "7c2d7c39-5f7c-4a0e-9d3b-2f1c8b6a4e10"
+        }
+      }
+    ],
+    "type": "enumerated"
+  },
+  "request_id": "req-2",
+  "sequence": 2,
+  "major": 1,
+  "schema": "worker"
+}

@@ -1,0 +1,1 @@
+{"schema": "worker", "major": 1, "sequence": 7, "event": {"type": "enumerated", "processes": [{"process": {"boot_id": "7c2d7c39-5f7c-4a0e-9d3b-2f1c8b6a4e10", "pid": 4711, "start_id": "1"}, "name": "n", "probe": {"result": "later", "code": "timed_out", "message": "m"}}], "omitted": 0}}

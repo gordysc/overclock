@@ -12,6 +12,7 @@ public sealed class WorkerContractTests
     private static readonly TargetGeneration Generation = new(2);
     private static readonly CaptureId Capture = new("cap_01");
     private static readonly MonotonicNanos Start = new(82_000_000_000);
+    private static readonly RuntimeCookie Cookie = new("9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d");
 
     public static TheoryData<string> Golden => [.. Files("commands"), .. Files("events")];
 
@@ -105,6 +106,46 @@ public sealed class WorkerContractTests
         Assert.False(unknown.Code.IsKnown);
 
         static Reading Valid(double value) => new ValidReading(new FiniteValue(value));
+    }
+
+    /// <summary>The same check for the messages that find a process and attach to it.</summary>
+    [Fact]
+    public void GoldenProcessMessagesHaveTheExpectedValues()
+    {
+        Assert.Equal(new Enumerate(), GoldenCommand("enumerate"));
+        Assert.Equal(new Enumerate(new ProcessId(4711)), GoldenCommand("enumerate_pid"));
+
+        var bind = new Bind(new("target-A"), Generation, Identity(4711, "8234567"), Cookie);
+        Assert.Equal(bind, GoldenCommand("bind"));
+        Assert.Equal(bind with { RuntimeCookie = null }, GoldenCommand("bind_without_cookie"));
+
+        var enumerated = GoldenEvent<Enumerated>("enumerated");
+        Assert.Equal(
+            [
+                new(Identity(1, "17"), "Überwachung 日本語",
+                    new UnavailableProbe(FaultCode.AccessDenied, "Check that the process has the same user.")),
+                new(Identity(4711, "8234567"), "Shop.Api", new ReadyProbe("11.0.1", Cookie)),
+                new(Identity(int.MaxValue, "start_Z-9"), "", new UnavailableProbe(new("a_later_code"), "m")),
+            ],
+            enumerated.Processes);
+        Assert.Equal(new Count(3), enumerated.Omitted);
+        Assert.False(Assert.IsType<UnavailableProbe>(enumerated.Processes[2].Probe).Code.IsKnown);
+
+        var empty = GoldenEvent<Enumerated>("enumerated_empty");
+        Assert.Empty(empty.Processes);
+        Assert.Equal(new Count(0), empty.Omitted);
+
+        Assert.Equal(
+            new Bound(
+                new("target-A"), Generation, "11.0.1", Cookie,
+                new ClockAnchor(new(81_000_000_000), new(1_790_000_000_000_000_000), new(1200))),
+            GoldenEvent<Bound>("bound"));
+
+        static Command GoldenCommand(string name)
+            => MessageCodec.DecodeCommand(Read($"commands/{name}.json")).Command;
+
+        static ProcessIdentity Identity(long pid, string start)
+            => new(new("7c2d7c39-5f7c-4a0e-9d3b-2f1c8b6a4e10"), new(pid), new(start));
     }
 
     [Fact]
@@ -209,6 +250,33 @@ public sealed class WorkerContractTests
         Assert.Equal(block.Stacks, decoded.Stacks);
     }
 
+    /// <summary>
+    /// The limits of the worker for one answer. The encoder escapes a character outside the basic plane with six
+    /// bytes for each UTF-16 unit, which is the largest size of a name. A quote has two bytes, which is the largest
+    /// size of a printable ASCII character.
+    /// </summary>
+    [Theory]
+    [InlineData("語", 128)]
+    [InlineData("😀", 64)]
+    public void LargestEnumeratedEventFitsInOneFrame(string nameText, int repeats)
+    {
+        var longestId = new string('a', 64);
+        var process = new DiscoveredProcess(
+            new ProcessIdentity(new(longestId), new(int.MaxValue), new(longestId)),
+            string.Concat(Enumerable.Repeat(nameText, repeats)),
+            new UnavailableProbe(
+                FaultCode.DiagnosticsDisabledOrUnavailable, new string('"', 300)));
+        var enumerated = new Enumerated([.. Enumerable.Repeat(process, 512)], new Count(Integer.MaxJson));
+
+        var payload = MessageCodec.Encode(
+            new EventEnvelope(new(Integer.MaxJson), enumerated, new RequestId(longestId)));
+
+        Assert.InRange(payload.Length, 1, Frames.MaxPayloadBytes);
+        var decoded = Assert.IsType<Enumerated>(MessageCodec.DecodeEvent(payload).Event);
+        Assert.Equal(enumerated.Processes, decoded.Processes);
+        Assert.Equal(enumerated.Omitted, decoded.Omitted);
+    }
+
     [Fact]
     public async Task MessageOfExactlyTheFrameLimitCrossesAStream()
     {
@@ -260,6 +328,7 @@ public sealed class WorkerContractTests
         long? expected = Path.GetFileName(path) switch
         {
             "hello.json" or "gap.json" or "fault_unknown_code.json" or "shutdown.json" => null,
+            "enumerate.json" or "enumerate_pid.json" or "enumerated.json" or "enumerated_empty.json" => null,
             "progress.json" => Integer.MaxJson,
             _ => 2,
         };

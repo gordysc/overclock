@@ -213,6 +213,7 @@ public static class MessageCodec
 [JsonSerializable(typeof(Event))]
 [JsonSerializable(typeof(Session))]
 [JsonSerializable(typeof(Reading))]
+[JsonSerializable(typeof(Probe))]
 internal sealed partial class ProtocolJson : JsonSerializerContext
 {
     public static ProtocolJson Strict { get; } = new(new JsonSerializerOptions

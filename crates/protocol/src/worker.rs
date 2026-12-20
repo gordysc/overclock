@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{CaptureId, RequestId, TargetId, UnknownCode};
+use crate::ids::{BootId, CaptureId, RequestId, RuntimeCookie, StartId, TargetId, UnknownCode};
 use crate::message::{Envelope, InvalidMessageError};
 use crate::sequence::{Sequence, SequenceRange};
 use crate::units::{
@@ -34,6 +34,13 @@ integer_type!(
     ThreadId,
     0,
     MAX_JSON_INTEGER
+);
+integer_type!(
+    /// The operating system ID of a process. The system can use it again after the process ends, so
+    /// only a [`ProcessIdentity`] names one process.
+    ProcessId,
+    1,
+    2_147_483_647
 );
 
 /// A message from the engine to a worker.
@@ -67,6 +74,10 @@ pub struct EventEnvelope {
 pub enum Command {
     /// Opens the connection with the capabilities of the engine. It is the first command.
     Hello(Capabilities),
+    /// Asks for the .NET processes that the engine can select.
+    Enumerate(Enumerate),
+    /// Attaches the worker to one process.
+    Bind(Bind),
     /// Stops one session. A session that already stopped is not an error.
     Stop(Stop),
     /// Closes all sessions and then the worker. The application continues.
@@ -79,6 +90,8 @@ pub enum Command {
 pub enum Event {
     /// Answers the hello command with the capabilities of the worker.
     Hello(Capabilities),
+    /// Answers the enumerate command.
+    Enumerated(Enumerated),
     /// The worker attached to a target.
     Bound(Bound),
     /// The counter values of one interval.
@@ -95,6 +108,39 @@ pub enum Event {
     Finished(Finished),
     /// Something failed.
     Fault(Fault),
+}
+
+/// Names the processes to examine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Enumerate {
+    /// The only process to examine. Absent when the worker must find the processes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pid: Option<ProcessId>,
+}
+
+/// Names the process to attach to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bind {
+    /// The target that the engine selected.
+    pub target_id: TargetId,
+    /// The generation that the engine gave to the target.
+    pub generation: TargetGeneration,
+    /// The process of the target. The worker refuses a different process with the same PID.
+    pub process: ProcessIdentity,
+    /// The runtime instance of the target. Absent when the engine does not know it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runtime_cookie: Option<RuntimeCookie>,
+}
+
+/// Names one process on one machine. A later process with the same PID has a different start or boot.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ProcessIdentity {
+    /// The boot that the process belongs to.
+    pub boot_id: BootId,
+    /// The operating system ID of the process.
+    pub pid: ProcessId,
+    /// The start of the process.
+    pub start_id: StartId,
 }
 
 /// Names the session to stop.
@@ -130,6 +176,46 @@ pub struct ClockAnchor {
     pub uncertainty_ns: RelativeNanos,
 }
 
+/// The processes that the worker found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Enumerated {
+    /// The live processes of the same user. No process of Overclock is in the list.
+    pub processes: Vec<DiscoveredProcess>,
+    /// The number of processes that the worker found but did not list, because of its limit.
+    pub omitted: Count,
+}
+
+/// One process that the worker found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoveredProcess {
+    /// The identity of the process.
+    pub process: ProcessIdentity,
+    /// A name for a person. The process controls it, so never use it as an identity.
+    pub name: String,
+    /// The answer of the runtime, or the reason that there is none.
+    pub probe: Probe,
+}
+
+/// Tells whether the worker can attach to a process.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum Probe {
+    /// The runtime answered and the worker supports it.
+    Ready {
+        /// The runtime version that the process reported.
+        runtime_version: String,
+        /// The runtime instance that answered.
+        runtime_cookie: RuntimeCookie,
+    },
+    /// The worker cannot attach now.
+    Unavailable {
+        /// The stable code. Programs use this field only.
+        code: FaultCode,
+        /// Text for a person, without private data from the target.
+        message: String,
+    },
+}
+
 /// The identity of the process that the worker attached to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bound {
@@ -139,6 +225,8 @@ pub struct Bound {
     pub generation: TargetGeneration,
     /// The runtime version that the process reported.
     pub runtime_version: String,
+    /// The runtime instance that the worker attached to.
+    pub runtime_cookie: RuntimeCookie,
     /// The clocks when the worker attached.
     pub anchor: ClockAnchor,
 }
@@ -332,7 +420,7 @@ pub struct Fault {
     pub generation: Option<TargetGeneration>,
 }
 
-/// The stable codes of a [`Fault`].
+/// The stable codes of a [`Fault`] and of an unavailable [`Probe`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FaultCode {
@@ -342,6 +430,8 @@ pub enum FaultCode {
     DiagnosticsDisabledOrUnavailable,
     /// The operating system refused access to the process.
     AccessDenied,
+    /// The process belongs to Overclock, which never profiles itself.
+    TargetExcluded,
     /// The worker does not support the runtime of the process.
     RuntimeUnsupported,
     /// The runtime refused another session.
@@ -395,7 +485,8 @@ impl Command {
     /// Returns the target generation of the command, if it is about a bound target.
     pub fn generation(&self) -> Option<TargetGeneration> {
         match self {
-            Self::Hello(_) | Self::Shutdown => None,
+            Self::Hello(_) | Self::Enumerate(_) | Self::Shutdown => None,
+            Self::Bind(bind) => Some(bind.generation),
             Self::Stop(stop) => Some(stop.generation),
         }
     }
@@ -405,7 +496,7 @@ impl Event {
     /// Returns the target generation of the event, if it is about a bound target.
     pub fn generation(&self) -> Option<TargetGeneration> {
         match self {
-            Self::Hello(_) | Self::Gap(_) => None,
+            Self::Hello(_) | Self::Enumerated(_) | Self::Gap(_) => None,
             Self::Bound(bound) => Some(bound.generation),
             Self::Counters(counters) => Some(counters.generation),
             Self::Progress(progress) => Some(progress.generation),
