@@ -1,6 +1,6 @@
 # Wire contract
 
-This directory is the contract between Overclock processes. Each implementation, in any language, obeys these rules and runs its tests against these files. The Rust implementation is `crates/protocol`.
+This directory is the contract between Overclock processes. Each implementation, in any language, obeys these rules and runs its tests against these files. The Rust implementation is `crates/protocol`. The C# implementation is `collector/Overclock.Collector/Protocol`.
 
 | Path | Content |
 | --- | --- |
