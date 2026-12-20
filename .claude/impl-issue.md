@@ -2,7 +2,7 @@
 
 ## Commands
 - Full check (before the PR opens): every command in "Check a change" of `docs/development.md`
-- Fast check (CI fixes; CI is the full gate): `cargo test --locked -p <crate> <filter>` + `cargo fmt --all --check` + `cargo clippy --locked --all-targets -- -D warnings`; `dotnet test --solution collector/Overclock.Collector.slnx`; `pnpm --dir apps/desktop typecheck`
+- Fast check (CI fixes; CI is the full gate): `cargo test --locked -p <crate> <filter>` + `cargo fmt --all --check` + `cargo clippy --locked --all-targets -- -D warnings`; `dotnet test --solution collector/Overclock.Collector.slnx`; `pnpm --dir apps/desktop check`
 - Polite prefix for heavy commands: `nice -n 19` (shared desktop)
 - Benchmarks: none
 - Reading CI: `gh pr checks <n>`

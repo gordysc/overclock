@@ -62,14 +62,15 @@ pnpm --dir apps/desktop tauri build --debug --no-bundle -- --locked
 cargo deny --workspace --locked check
 
 # Frontend
-pnpm --dir apps/desktop lint
-pnpm --dir apps/desktop typecheck
+pnpm --dir apps/desktop check
 pnpm --dir apps/desktop test
 
 # Collector
 dotnet build collector
 dotnet test --solution collector/Overclock.Collector.slnx
 ```
+
+The frontend uses [Vite+](https://viteplus.dev/guide/), which bundles Vite, Vitest, Oxlint and Oxfmt. `check` runs the format, lint and type checks together. To fix format and lint errors, run `pnpm --dir apps/desktop check --fix`. The install provides Vite+, so you do not need a global `vp`.
 
 Cargo commands without `-p` or `--workspace` cover the headless crates only. `scripts/check-headless.sh` builds those crates and fails if their dependencies include Tauri or a webview.
 
@@ -81,11 +82,17 @@ The desktop uses TypeScript types that come from `crates/protocol/src/client.rs`
 cargo test --locked -p overclock-protocol --lib -- --ignored regenerate_bindings
 ```
 
-`cargo test --locked` fails when the committed file is not current. [Specta](https://github.com/specta-rs/specta) generates the file. `pnpm --dir apps/desktop typecheck` makes sure that the types accept the messages in [`contracts/client`](../contracts/client/README.md). Import each new golden message in `client-bindings.typecheck.ts`.
+`cargo test --locked` fails when the committed file is not current. [Specta](https://github.com/specta-rs/specta) generates the file. `pnpm --dir apps/desktop check` makes sure that the types accept the messages in [`contracts/client`](../contracts/client/README.md). Import each new golden message in `client-bindings.typecheck.ts`.
 
 ## Change a dependency
 
 Commit the lockfile with the manifest. CI rejects a stale `Cargo.lock`, `pnpm-lock.yaml` or `packages.lock.json`. After you edit `collector/Directory.Packages.props`, run `dotnet restore collector` to update the NuGet lockfiles.
+
+To upgrade Vite+, run its migrator in `apps/desktop` with the new version. It updates `vite-plus` and the matching `vite` alias in `pnpm-workspace.yaml` together. Dependabot skips both, because it can update one without the other.
+
+```sh
+pnpm dlx --package=vite-plus@<version> vp migrate --no-interactive --no-hooks --no-agent --no-editor
+```
 
 [cargo-deny](https://embarkstudios.github.io/cargo-deny/) checks the licenses, advisories and sources of Rust dependencies against `deny.toml`. Install it with `cargo install --locked cargo-deny`.
 

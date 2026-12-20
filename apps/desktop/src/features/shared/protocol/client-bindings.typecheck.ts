@@ -1,4 +1,4 @@
-// This file has no runtime use. `pnpm typecheck` fails when a generated type does not accept the
+// This file has no runtime use. `pnpm check` fails when a generated type does not accept the
 // JSON in contracts/client. The Rust tests prove that the JSON is what the engine sends.
 
 import cancelRequest from "../../../../../../contracts/client/requests/cancel.json";
