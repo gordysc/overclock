@@ -1,0 +1,16 @@
+[package]
+name = "overclock-desktop"
+description = "Tauri shell for the Overclock workbench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+tauri.workspace = true

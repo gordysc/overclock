@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Overclock.Collector/Overclock.Collector.csproj" />
+  <Project Path="Overclock.Collector.Tests/Overclock.Collector.Tests.csproj" />
+</Solution>

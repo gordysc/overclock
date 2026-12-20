@@ -1,0 +1,72 @@
+# Development
+
+Overclock builds on Linux x64. The repository holds a Cargo workspace, a React frontend and a .NET solution.
+
+## Prerequisites
+
+| Tool | Pinned in | Install |
+| --- | --- | --- |
+| Rust | `rust-toolchain.toml` | [rustup](https://rustup.rs) installs the pinned version on the first `cargo` command. |
+| Node.js 26 | `.node-version` | Any version manager that reads `.node-version`. |
+| pnpm | `packageManager` in `apps/desktop/package.json` | [pnpm](https://pnpm.io/installation) switches to the pinned version. |
+| .NET 10 SDK | `global.json` | [.NET downloads](https://dotnet.microsoft.com/download/dotnet/10.0). A later patch in the same feature band also works. |
+
+The desktop also needs a C toolchain and the WebKitGTK development packages. The headless engine and the collector do not need WebKitGTK.
+
+```sh
+# Ubuntu 24.04
+sudo apt-get install build-essential libwebkit2gtk-4.1-dev librsvg2-dev
+
+# Arch Linux
+sudo pacman -S --needed base-devel webkit2gtk-4.1 librsvg
+```
+
+## First build
+
+```sh
+git clone https://github.com/gordysc/overclock.git
+cd overclock
+cargo build --locked
+dotnet build collector
+pnpm --dir apps/desktop install --frozen-lockfile
+```
+
+## Run
+
+| Part | Command |
+| --- | --- |
+| Desktop with hot reload | `pnpm --dir apps/desktop tauri dev` |
+| Frontend in a browser | `pnpm --dir apps/desktop dev` |
+| Command line | `cargo run -- --version` |
+| Collector | `dotnet run --project collector/Overclock.Collector -- --version` |
+
+## Check a change
+
+CI runs these commands on every pull request and on every push to `master`.
+
+```sh
+# Headless Rust
+cargo fmt --all --check
+scripts/check-headless.sh
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+
+# Desktop shell
+cargo clippy --locked -p overclock-desktop --all-targets -- -D warnings
+cargo test --locked -p overclock-desktop
+pnpm --dir apps/desktop tauri build --debug --no-bundle -- --locked
+
+# Frontend
+pnpm --dir apps/desktop typecheck
+pnpm --dir apps/desktop test
+
+# Collector
+dotnet build collector
+dotnet test --solution collector/Overclock.Collector.slnx
+```
+
+Cargo commands without `-p` or `--workspace` cover the headless crates only. `scripts/check-headless.sh` builds those crates and fails if their dependencies include Tauri or a webview.
+
+## Change a dependency
+
+Commit the lockfile with the manifest. CI rejects a stale `Cargo.lock`, `pnpm-lock.yaml` or `packages.lock.json`. After you edit `collector/Directory.Packages.props`, run `dotnet restore collector` to update the NuGet lockfiles.
