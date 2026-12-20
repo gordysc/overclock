@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Text;
 using System.Text.Json;
 using Overclock.Collector.Protocol;
 using Xunit;
@@ -169,7 +171,38 @@ public sealed class VocabularyTests
     /// <summary>Each valid text comes back unchanged and each invalid one is refused.</summary>
     private static void Check<T>(string[] valid, string[] invalid)
     {
-        Assert.All(valid, text => Assert.Equal(text, JsonSerializer.Serialize(JsonSerializer.Deserialize<T>(text))));
-        Assert.All(invalid, text => Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<T>(text)));
+        foreach (var read in new Func<string, T?>[] { text => JsonSerializer.Deserialize<T>(text), ReadInPieces<T> })
+        {
+            Assert.All(valid, text => Assert.Equal(text, JsonSerializer.Serialize(read(text))));
+            Assert.All(invalid, text => Assert.ThrowsAny<JsonException>(() => read(text)));
+        }
+    }
+
+    /// <summary>Reads a value that has each byte in a separate buffer, as a pipe can supply it.</summary>
+    private static T? ReadInPieces<T>(string text)
+    {
+        Piece? first = null;
+        Piece? last = null;
+        foreach (var value in Encoding.UTF8.GetBytes(text))
+        {
+            last = new Piece(value, last);
+            first ??= last;
+        }
+
+        var reader = new Utf8JsonReader(new ReadOnlySequence<byte>(first!, 0, last!, 1));
+        return JsonSerializer.Deserialize<T>(ref reader);
+    }
+
+    private sealed class Piece : ReadOnlySequenceSegment<byte>
+    {
+        public Piece(byte value, Piece? previous)
+        {
+            Memory = new[] { value };
+            if (previous is not null)
+            {
+                RunningIndex = previous.RunningIndex + 1;
+                previous.Next = this;
+            }
+        }
     }
 }

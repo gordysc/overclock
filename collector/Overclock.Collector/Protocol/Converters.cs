@@ -30,8 +30,8 @@ internal sealed class IntegerConverter<T> : JsonConverter<T>
     // `TryGetInt64` refuses a fraction and an exponent, but it accepts "-0".
     public static T? TryRead(ref Utf8JsonReader reader)
         => reader.TokenType == JsonTokenType.Number
-            && reader.ValueSpan[0] != (byte)'-'
             && reader.TryGetInt64(out var value)
+            && (value != 0 || !double.IsNegative(reader.GetDouble()))
             && Integer.IsValid<T>(value)
                 ? T.Create(value)
                 : null;
