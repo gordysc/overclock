@@ -4,5 +4,6 @@
 // The documentation for a module is the `//!` comment at the top of its own file.
 pub mod analysis;
 pub mod capture;
+pub mod daemon;
 pub mod evidence;
 pub mod targets;
