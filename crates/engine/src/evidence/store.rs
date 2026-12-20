@@ -3,9 +3,11 @@
 use std::sync::Arc;
 
 use super::catalog::Catalog;
+use super::clock::{Clock, SystemClock};
 use super::directory::DataDirectory;
 use super::error::EvidenceError;
 use super::files::{Disk, PrivateFiles, SystemDisk};
+use super::recording::{CaptureStart, Recording};
 
 /// The settings of an [`EvidenceStore`].
 #[derive(Debug, Clone)]
@@ -14,6 +16,8 @@ pub struct StoreOptions {
     pub reserve_bytes: u64,
     /// The disk that holds the data directory.
     pub disk: Arc<dyn Disk>,
+    /// The source of the start and end times of captures.
+    pub clock: Arc<dyn Clock>,
 }
 
 impl Default for StoreOptions {
@@ -22,6 +26,7 @@ impl Default for StoreOptions {
         Self {
             reserve_bytes: 1024 * 1024 * 1024,
             disk: Arc::new(SystemDisk),
+            clock: Arc::new(SystemClock),
         }
     }
 }
@@ -39,7 +44,9 @@ pub enum Access {
 #[derive(Debug)]
 pub struct EvidenceStore {
     /// The database that lists the captures.
-    catalog: Catalog,
+    pub(super) catalog: Arc<Catalog>,
+    /// The source of the start and end times of captures.
+    pub(super) clock: Arc<dyn Clock>,
 }
 
 impl EvidenceStore {
@@ -48,7 +55,8 @@ impl EvidenceStore {
     /// An older catalog gets a backup in `backups` and then the current schema. The store never
     /// changes a catalog of a newer version or of another program.
     ///
-    /// The store keeps `data`, so no other engine can write until the store closes.
+    /// The store and its recordings keep `data`, so no other engine can write until all of them
+    /// close.
     ///
     /// # Errors
     ///
@@ -56,12 +64,24 @@ impl EvidenceStore {
     /// little free space for a necessary write, or when a file or the database fails.
     pub fn open(data: DataDirectory, options: StoreOptions) -> Result<Self, EvidenceError> {
         let files = PrivateFiles::open(data, options.disk, options.reserve_bytes)?;
-        let catalog = Catalog::open(files)?;
-        Ok(Self { catalog })
+        Ok(Self {
+            catalog: Arc::new(Catalog::open(files)?),
+            clock: options.clock,
+        })
     }
 
     /// Returns whether the store accepts writes.
     pub fn access(&self) -> Access {
         self.catalog.access()
+    }
+
+    /// Starts a capture.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvidenceError::AlreadyExists`] when the workspace has a capture with this ID, and
+    /// [`EvidenceError::LowDisk`] when the disk has too little free space.
+    pub fn begin(&self, start: CaptureStart) -> Result<Recording, EvidenceError> {
+        Recording::begin(Arc::clone(&self.catalog), Arc::clone(&self.clock), start)
     }
 }

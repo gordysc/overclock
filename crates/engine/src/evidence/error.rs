@@ -40,6 +40,11 @@ pub enum EvidenceError {
     /// The workspace already has a capture with this ID.
     #[error("the capture exists already")]
     AlreadyExists,
+    /// The workspace has no such capture, or the capture has no such member.
+    ///
+    /// A capture of another workspace gives the same error.
+    #[error("the capture does not exist")]
+    NotFound,
     /// A message or a request breaks a rule, so the store did not save it.
     #[error("the evidence is not valid: {0}")]
     Invalid(&'static str),

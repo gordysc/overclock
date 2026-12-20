@@ -550,7 +550,11 @@ fn require(condition: bool, rule: &'static str) -> Result<(), InvalidMessageErro
 
 impl Dictionary {
     /// Checks the order of the IDs.
-    fn validate(&self) -> Result<(), InvalidMessageError> {
+    ///
+    /// # Errors
+    ///
+    /// Returns the first rule that the dictionary breaks.
+    pub fn validate(&self) -> Result<(), InvalidMessageError> {
         require(
             self.frames.is_sorted_by(|left, right| left.id < right.id),
             "the frame IDs do not increase",
@@ -570,7 +574,11 @@ impl Dictionary {
 
 impl SampleBlock {
     /// Checks the columns.
-    fn validate(&self) -> Result<(), InvalidMessageError> {
+    ///
+    /// # Errors
+    ///
+    /// Returns the first rule that the block breaks.
+    pub fn validate(&self) -> Result<(), InvalidMessageError> {
         let samples = self.offsets_ns.len();
         require(
             [self.threads.len(), self.stacks.len(), self.weights.len()] == [samples; 3],

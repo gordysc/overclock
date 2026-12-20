@@ -183,12 +183,16 @@ impl PrivateFiles {
         self.before_write(WriteStep::CreateDirectory, 0)?;
         let path = self.path(entry);
         let created = DirBuilder::new().mode(0o700).create(&path);
-        match created.and_then(|()| self.sync_parent(&path)) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                Err(EvidenceError::AlreadyExists)
-            }
-            result => result.map_err(|error| EvidenceError::io(entry.as_ref(), error)),
-        }
+        created.map_err(|error| match error.kind() {
+            io::ErrorKind::AlreadyExists => EvidenceError::AlreadyExists,
+            _ => EvidenceError::io(entry.as_ref(), error),
+        })?;
+        self.sync_parent(&path).map_err(|error| {
+            // Without this, the next try finds a directory that nobody uses. The call removes an
+            // empty directory only.
+            let _ = fs::remove_dir(&path);
+            EvidenceError::io(entry.as_ref(), error)
+        })
     }
 
     /// Returns whether a private file exists. A file that is not private gives an error.
@@ -205,10 +209,6 @@ impl PrivateFiles {
     }
 
     /// Writes a private file so that its name never shows a part of the content.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the recording part of #9 uses it")
-    )]
     pub(super) fn publish_file(
         &self,
         step: WriteStep,
@@ -271,6 +271,17 @@ impl PrivateFiles {
             renamed = renamed.and_then(|()| self.sync_parent(&from));
         }
         renamed.map_err(|error| EvidenceError::io(to.as_ref(), error))
+    }
+
+    /// Removes a directory with its content if it exists.
+    pub(super) fn remove_directory(&self, entry: &str) -> Result<(), EvidenceError> {
+        self.before_write(WriteStep::RemoveFiles, 0)?;
+        match fs::remove_dir_all(self.path(entry)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                Err(EvidenceError::io(entry.as_ref(), error))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Removes a file if it exists.
