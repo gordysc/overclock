@@ -19,10 +19,10 @@ flowchart TB
     Shell <-->|"private IPC"| Engine["overclock daemon · Rust"]
     MCP <-->|"scoped IPC"| Engine
     CLI["overclock CLI"] <-->|"private IPC"| Engine
-    Engine <-->|"fixed commands and JSON"| Aspire["Aspire CLI · resources and dashboard spans"]
-    Engine <-->|"supervised pipes"| Worker[".NET worker per attached process"]
+    Engine <-->|"fixed commands and JSON"| Aspire["Aspire CLI<br/>resources and spans"]
+    Engine <-->|"supervised pipes"| Worker[".NET worker<br/>per attached process"]
     Worker <-->|"diagnostics IPC and EventPipe"| Target["Running CoreCLR application"]
-    Engine --> Store[("SQLite catalog and profile blocks")]
+    Engine --> Store[("SQLite catalog<br/>and profile blocks")]
     Engine --> Live["Bounded live buffers"]
 ```
 
