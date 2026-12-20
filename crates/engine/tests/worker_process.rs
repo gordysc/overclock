@@ -148,10 +148,17 @@ mod targets {
         assert!(!exists(pid), "after the normal end");
 
         // A caller that drops its future drops the worker without a wait. Tokio then waits for it.
-        let worker = shell(stays, &hello).launch().expect("a worker");
+        // The worker sends one byte of the next frame, so the request stops inside a frame. After that
+        // the shell does not write again. A closed pipe would end it without a kill.
+        let part = [&hello[..], &[9]].concat();
+        let worker = shell(stays, &part).launch().expect("a worker");
         let pid = pid_of(&worker);
-        // After the hello, the shell does not write again. A closed pipe would end it without a kill.
-        drop(Connection::open(worker).await.expect("a connection"));
+        let connection = Connection::open(worker).await.expect("a connection");
+        let command = Command::Enumerate(Enumerate { pid: None });
+        // The rest of the frame never comes, so this timeout always drops a request that waits.
+        let request = connection.request(command, 600_000);
+        let cancelled = timeout(Duration::from_millis(100), request).await;
+        assert!(cancelled.is_err(), "an answer without a frame");
         let released = async {
             while exists(pid) {
                 sleep(Duration::from_millis(5)).await;
