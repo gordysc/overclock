@@ -122,6 +122,12 @@ jobs:
           node-version-file: .node-version
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      # Keep the store outside pnpm/action-setup's temporary PNPM_HOME. Mount one
+      # volume per runner slot with --volume "overclock-pnpm-$slot:/home/ubuntu/.local/share/pnpm/store:U".
+      - &runner-pnpm-store
+        name: Use the runner's persistent pnpm store
+        if: runner.environment == 'self-hosted'
+        run: echo "pnpm_config_store_dir=$HOME/.local/share/pnpm/store" >> "$GITHUB_ENV"
       # Frontend verifies apps/desktop/pnpm-lock.yaml against supply-chain policies on lockfile
       # changes and master pushes; skip the redundant 200+ registry lookups here.
       - run: pnpm install --frozen-lockfile --trust-lockfile
@@ -154,6 +160,7 @@ jobs:
           node-version-file: .node-version
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - *runner-pnpm-store
       # Run full supply-chain lockfile verification on master pushes and lockfile/manifest PRs.
       - if: >-
           ${{ github.event_name != 'pull_request' ||
