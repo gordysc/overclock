@@ -99,6 +99,18 @@ text_type!(
     EngineInstanceId
 );
 text_type!(
+    /// Names one boot of the operating system. Process IDs and start IDs repeat after a boot.
+    BootId
+);
+text_type!(
+    /// The start of a process, in a form that the operating system defines. Only compare it.
+    StartId
+);
+text_type!(
+    /// Names one runtime instance. It changes when a process replaces its program but keeps its ID.
+    RuntimeCookie
+);
+text_type!(
     /// Names an optional part of a schema that both peers must support.
     Feature,
     "a-z, 0-9 and '_'",

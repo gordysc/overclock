@@ -67,6 +67,39 @@ public readonly record struct CaptureId(string Value) : IText<CaptureId>
     public static CaptureId Create(string value) => new(value);
 }
 
+/// <summary>Names one boot of the operating system. Process IDs and start IDs repeat after a boot.</summary>
+[JsonConverter(typeof(TextConverter<BootId>))]
+public readonly record struct BootId(string Value) : IText<BootId>
+{
+    public static SearchValues<char> Allowed => Text.IdCharacters;
+
+    public string Value { get; } = Text.Check<BootId>(Value);
+
+    public static BootId Create(string value) => new(value);
+}
+
+/// <summary>The start of a process, in a form that the operating system defines. Only compare it.</summary>
+[JsonConverter(typeof(TextConverter<StartId>))]
+public readonly record struct StartId(string Value) : IText<StartId>
+{
+    public static SearchValues<char> Allowed => Text.IdCharacters;
+
+    public string Value { get; } = Text.Check<StartId>(Value);
+
+    public static StartId Create(string value) => new(value);
+}
+
+/// <summary>Names one runtime instance. It changes when a process replaces its program but keeps its ID.</summary>
+[JsonConverter(typeof(TextConverter<RuntimeCookie>))]
+public readonly record struct RuntimeCookie(string Value) : IText<RuntimeCookie>
+{
+    public static SearchValues<char> Allowed => Text.IdCharacters;
+
+    public string Value { get; } = Text.Check<RuntimeCookie>(Value);
+
+    public static RuntimeCookie Create(string value) => new(value);
+}
+
 /// <summary>Names an optional part of the schema that both peers must support.</summary>
 [JsonConverter(typeof(TextConverter<Feature>))]
 public readonly record struct Feature(string Value) : IText<Feature>, IComparable<Feature>

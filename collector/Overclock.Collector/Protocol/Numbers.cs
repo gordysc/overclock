@@ -118,6 +118,22 @@ public readonly record struct ThreadId(long Value) : IInteger<ThreadId>
     public static ThreadId Create(long value) => new(value);
 }
 
+/// <summary>
+/// The operating system ID of a process. The system can use it again after the process ends, so only a
+/// <see cref="ProcessIdentity"/> names one process.
+/// </summary>
+[JsonConverter(typeof(IntegerConverter<ProcessId>))]
+public readonly record struct ProcessId(long Value) : IInteger<ProcessId>
+{
+    public static long Min => 1;
+
+    public static long Max => int.MaxValue;
+
+    public long Value { get; } = Integer.Check<ProcessId>(Value);
+
+    public static ProcessId Create(long value) => new(value);
+}
+
 /// <summary>An absolute time that JSON carries as a decimal string of nanoseconds.</summary>
 public interface ITime<TSelf>
     where TSelf : struct, ITime<TSelf>

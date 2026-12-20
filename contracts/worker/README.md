@@ -6,7 +6,7 @@ The engine and a worker exchange these messages on the stdin and stdout of the w
 
 | Path | Content | Test |
 | --- | --- | --- |
-| `commands/`, `events/` | Golden messages. | Decode the file and encode the result. The JSON value must be equal to the file. Check the typed values of at least the counters, the dictionary, the sample block and the fault. |
+| `commands/`, `events/` | Golden messages. | Decode the file and encode the result. The JSON value must be equal to the file. Check the typed values of at least the counters, the dictionary, the sample block, the fault and the messages about processes. |
 | `tolerated/` | Valid messages in a different form. The name is `<direction>.<golden name>.<case>.json`. | The decoded value must be equal to the decoded golden message. |
 | `rejected/` | Messages that a decoder must refuse. The name is `<direction>.<case>.json`. | The error must match the entry in `rejected.json`. |
 | `rejected.json` | The `error` category of each file in `rejected/`. `request_id` and `sequence` are the values that the error gives. An absent field means that the error gives none. | Every file must have an entry. |
@@ -35,17 +35,26 @@ A message about a bound target carries its `generation`. A receiver refuses a me
 | Type | Fields | Meaning |
 | --- | --- | --- |
 | `hello` | `version` {`major`, `minor`}, `features` | The first command. It starts the negotiation. |
+| `enumerate` | Optional `pid` | Find the processes that the engine can select. With a `pid`, examine only that process. |
+| `bind` | `target_id`, `generation`, `process`, optional `runtime_cookie` | Attach to one process. The answer is `bound` or a fault. |
 | `stop` | `generation`, `session` | Stop one session. A session that already stopped is not an error. |
 | `shutdown` | None | Close all sessions and then the worker. The application continues. |
 
 A `session` is `{"kind": "watch"}` or `{"kind": "capture", "capture_id": "..."}`.
+
+**Process identity.** `process` in `bind` has the fields `boot_id`, `pid` and `start_id`. The operating system can give the PID of a process that ended to a new process, so a PID alone never names a process. `boot_id` and `start_id` are opaque IDs. Only compare them, because their form depends on the operating system.
+
+**Runtime cookie.** `runtime_cookie` is an opaque ID of one runtime instance. It changes when a process replaces its program, which keeps the process identity. It is absent in `bind` when the engine does not know it.
+
+A worker refuses a `bind` whose identity or cookie is not that of the live process. The fault is `target_exited`.
 
 ## Events
 
 | Type | Fields |
 | --- | --- |
 | `hello` | `version`, `features`. It answers the hello command. |
-| `bound` | `target_id`, `generation`, `runtime_version`, `anchor` |
+| `enumerated` | `processes`, `omitted`. It answers the enumerate command. |
+| `bound` | `target_id`, `generation`, `runtime_version`, `runtime_cookie`, `anchor` |
 | `counters` | `generation`, `start`, `duration_ns`, `counters` |
 | `progress` | `generation`, `capture_id`, `phase` (`recording`, `draining` or `indexing`), `elapsed_ns` |
 | `dictionary` | `generation`, `capture_id`, `frames`, `stacks` |
@@ -53,6 +62,12 @@ A `session` is `{"kind": "watch"}` or `{"kind": "capture", "capture_id": "..."}`
 | `gap` | `missing` {`first`, `last`}, `reason` (`queue_full`) |
 | `finished` | `generation`, `session`, `outcome` (`complete` or `partial`), `start`, `end`, optional `events_lost` |
 | `fault` | `code`, `message`, optional `generation` |
+
+**Processes.** Each entry has a `process` identity, a `name` and a `probe`. An entry exists only for a live process of the same user that does not belong to Overclock. For an `enumerate` with a `pid`, the answer is a fault when there is no such entry: `target_exited`, `access_denied` or `target_excluded`. The process controls its `name`, so use it only as text for a person.
+
+**Probe.** `{"result": "ready", "runtime_version": "11.0.1", "runtime_cookie": "..."}` or `{"result": "unavailable", "code": "timed_out", "message": "..."}`. `code` is a [fault code](#fault-codes). A process that the worker cannot attach to stays in the list with the reason.
+
+**Size of the list.** `omitted` is the number of processes that the worker found but did not list. An answer has at most 512 processes. A `name` has at most 128 UTF-16 code units and the `message` of a probe has at most 300 ASCII characters. The answer then always fits in one frame. A decoder does not check these three limits.
 
 **Clock anchor.** `anchor`, and `start` and `end` of `finished`, have the fields `monotonic`, `utc` and `uncertainty_ns`. They give one moment on both clocks. All other `start` fields are monotonic times.
 
@@ -88,6 +103,7 @@ The set is open. A receiver keeps an unknown code as an unknown value and never 
 | `target_exited` | The process ended. |
 | `diagnostics_disabled_or_unavailable` | The worker cannot find a diagnostics endpoint of the process. |
 | `access_denied` | The operating system refused access to the process. |
+| `target_excluded` | The process belongs to Overclock, which never profiles itself. |
 | `runtime_unsupported` | The worker does not support the runtime of the process. |
 | `session_busy` | The runtime refused another session. |
 | `incompatible_protocol` | The category is `wrong_schema` or `unsupported_major`, or the negotiation failed. |
@@ -99,6 +115,6 @@ The set is open. A receiver keeps an unknown code as an unknown value and never 
 
 ## Messages that do not exist yet
 
-The design also names the commands `enumerate`, `bind`, `watch` and `record`, and the event `runtime_events`. Their payloads belong to the issues that implement them. The same is true for the `kind` of a sample and the source location of a frame.
+The design also names the commands `watch` and `record`, and the event `runtime_events`. Their payloads belong to the issues that implement them. The same is true for the `kind` of a sample and the source location of a frame.
 
 To add a message, add one message type in each implementation and at least one fixture.

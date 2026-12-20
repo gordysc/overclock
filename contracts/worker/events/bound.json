@@ -8,6 +8,7 @@
     "target_id": "target-A",
     "generation": 2,
     "runtime_version": "11.0.1",
+    "runtime_cookie": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
     "anchor": {
       "monotonic": "81000000000",
       "utc": "1790000000000000000",

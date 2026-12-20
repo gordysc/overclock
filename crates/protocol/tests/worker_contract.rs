@@ -5,15 +5,16 @@ use std::fmt::Debug;
 use std::fs;
 
 use overclock_protocol::frame::{FrameError, MAX_PAYLOAD_BYTES, read_frame, write_frame};
-use overclock_protocol::ids::{CaptureId, RequestId};
+use overclock_protocol::ids::{BootId, CaptureId, RequestId, RuntimeCookie, StartId, TargetId};
 use overclock_protocol::message::{
     DecodeError, DecodeFailure, EncodeError, Envelope, decode, encode,
 };
 use overclock_protocol::sequence::{Observation, Sequence, SequenceRange, SequenceTracker};
-use overclock_protocol::units::{FiniteValue, MonotonicNanos, TargetGeneration, Unit};
+use overclock_protocol::units::{FiniteValue, MonotonicNanos, TargetGeneration, Unit, UtcNanos};
 use overclock_protocol::worker::{
-    CommandEnvelope, Counter, Counters, Dictionary, Event, EventEnvelope, Fault, FaultCode, Frame,
-    Gap, GapReason, Reading, SampleBlock, Stack, check_generation,
+    Bind, Bound, ClockAnchor, Command, CommandEnvelope, Counter, Counters, Dictionary,
+    DiscoveredProcess, Enumerate, Enumerated, Event, EventEnvelope, Fault, FaultCode, Frame, Gap,
+    GapReason, Probe, ProcessId, ProcessIdentity, Reading, SampleBlock, Stack, check_generation,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -48,6 +49,20 @@ fn one<T: TryFrom<u64, Error: Debug>>(value: u64) -> T {
 /// Wraps integers in a checked type, so that the expected columns stay short.
 fn many<T: TryFrom<u64, Error: Debug>>(values: &[u64]) -> Vec<T> {
     values.iter().copied().map(one).collect()
+}
+
+/// Creates the identity of a process on the machine of the fixtures.
+fn identity(pid: u64, start_id: &str) -> ProcessIdentity {
+    ProcessIdentity {
+        boot_id: BootId::new("7c2d7c39-5f7c-4a0e-9d3b-2f1c8b6a4e10").expect("a valid ID"),
+        pid: one(pid),
+        start_id: StartId::new(start_id).expect("a valid ID"),
+    }
+}
+
+/// Creates the runtime cookie of the fixtures.
+fn cookie() -> RuntimeCookie {
+    RuntimeCookie::new("9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d").expect("a valid cookie")
 }
 
 /// Creates an event envelope that answers no request.
@@ -197,6 +212,88 @@ fn golden_data_has_the_expected_values() {
     assert_eq!(event("fault_unknown_code"), unknown_fault("m"));
 }
 
+/// The same check for the messages that find a process and attach to it.
+#[test]
+fn golden_process_messages_have_the_expected_values() {
+    let command = |name: &str| golden::<CommandEnvelope>(&format!("commands/{name}.json")).command;
+    let event = |name: &str| golden::<EventEnvelope>(&format!("events/{name}.json")).event;
+
+    let enumerate = |pid| Command::Enumerate(Enumerate { pid });
+    assert_eq!(command("enumerate"), enumerate(None));
+    assert_eq!(command("enumerate_pid"), enumerate(Some(one(4711))));
+
+    let bind = |runtime_cookie| {
+        Command::Bind(Bind {
+            target_id: TargetId::new("target-A").expect("a valid ID"),
+            generation: one(2),
+            process: identity(4711, "8234567"),
+            runtime_cookie,
+        })
+    };
+    assert_eq!(command("bind"), bind(Some(cookie())));
+    assert_eq!(command("bind_without_cookie"), bind(None));
+
+    let process = |process, name: &str, probe| DiscoveredProcess {
+        process,
+        name: name.to_owned(),
+        probe,
+    };
+    let unavailable = |code, message: &str| Probe::Unavailable {
+        code,
+        message: message.to_owned(),
+    };
+    let ready = Probe::Ready {
+        runtime_version: "11.0.1".to_owned(),
+        runtime_cookie: cookie(),
+    };
+    let later_code = serde_json::from_str(r#""a_later_code""#).expect("a valid code");
+    assert!(
+        matches!(later_code, FaultCode::Unknown(_)),
+        "{later_code:?}"
+    );
+    let enumerated = Enumerated {
+        processes: vec![
+            process(
+                identity(1, "17"),
+                "Überwachung 日本語",
+                unavailable(
+                    FaultCode::AccessDenied,
+                    "Check that the process has the same user.",
+                ),
+            ),
+            process(identity(4711, "8234567"), "Shop.Api", ready),
+            process(
+                ProcessIdentity {
+                    pid: ProcessId::MAX,
+                    ..identity(1, "start_Z-9")
+                },
+                "",
+                unavailable(later_code, "m"),
+            ),
+        ],
+        omitted: one(3),
+    };
+    assert_eq!(event("enumerated"), Event::Enumerated(enumerated));
+    let empty = Enumerated {
+        processes: vec![],
+        omitted: one(0),
+    };
+    assert_eq!(event("enumerated_empty"), Event::Enumerated(empty));
+
+    let bound = Bound {
+        target_id: TargetId::new("target-A").expect("a valid ID"),
+        generation: one(2),
+        runtime_version: "11.0.1".to_owned(),
+        runtime_cookie: cookie(),
+        anchor: ClockAnchor {
+            monotonic: MonotonicNanos::new(81_000_000_000).expect("in range"),
+            utc: UtcNanos::new(1_790_000_000_000_000_000).expect("in range"),
+            uncertainty_ns: one(1200),
+        },
+    };
+    assert_eq!(event("bound"), Event::Bound(bound));
+}
+
 #[test]
 fn tolerated_messages_decode_to_their_golden_value() {
     let files = list("tolerated");
@@ -330,6 +427,43 @@ fn realistic_sample_block_fits_in_one_frame() {
     assert_eq!(decode(&payload), Ok(envelope));
 }
 
+/// The limits of the worker for one answer. Every value has its largest size in UTF-8.
+#[test]
+fn largest_enumerated_event_fits_in_one_frame() {
+    let longest_id = "a".repeat(64);
+    let entry = DiscoveredProcess {
+        process: ProcessIdentity {
+            boot_id: BootId::new(&*longest_id).expect("a valid ID"),
+            pid: ProcessId::MAX,
+            start_id: StartId::new(&*longest_id).expect("a valid ID"),
+        },
+        name: "語".repeat(128),
+        probe: Probe::Unavailable {
+            code: FaultCode::DiagnosticsDisabledOrUnavailable,
+            message: "語".repeat(300),
+        },
+    };
+    let envelope = EventEnvelope {
+        request_id: Some(RequestId::new(longest_id).expect("a valid ID")),
+        ..event(
+            9_007_199_254_740_991,
+            Event::Enumerated(Enumerated {
+                processes: vec![entry; 512],
+                omitted: one(9_007_199_254_740_991),
+            }),
+        )
+    };
+
+    let payload = encode(&envelope).expect("a valid event");
+    assert!(
+        payload.len() <= MAX_PAYLOAD_BYTES,
+        "{} bytes",
+        payload.len()
+    );
+    // `assert!` and not `assert_eq!`, because a failure would print the complete list.
+    assert!(decode(&payload) == Ok(envelope));
+}
+
 #[tokio::test]
 async fn message_of_exactly_the_frame_limit_crosses_a_stream() {
     let fault = |length: usize| event(1, unknown_fault(&"x".repeat(length)));
@@ -393,9 +527,13 @@ async fn connection_survives_a_refused_message() {
 
 #[test]
 fn messages_for_another_generation_are_refused() {
-    // A hello, a gap and a fault without a target have no generation, so every receiver takes them.
+    // These messages are not about a bound target, so every receiver takes them.
     let without_target = [
         "hello.json",
+        "enumerate.json",
+        "enumerate_pid.json",
+        "enumerated.json",
+        "enumerated_empty.json",
         "gap.json",
         "fault_unknown_code.json",
         "shutdown.json",

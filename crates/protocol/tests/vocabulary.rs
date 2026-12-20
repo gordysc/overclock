@@ -2,13 +2,14 @@
 
 use std::fmt::Debug;
 
-use overclock_protocol::ids::{Feature, RequestId};
+use overclock_protocol::ids::{BootId, Feature, RequestId, RuntimeCookie, StartId};
 use overclock_protocol::sequence::{Observation, Sequence, SequenceRange, SequenceTracker};
 use overclock_protocol::units::{
     Count, FiniteValue, MAX_JSON_INTEGER, MonotonicNanos, RelativeNanos, TargetGeneration,
     TimeoutMillis, UtcNanos,
 };
 use overclock_protocol::version::{Capabilities, IncompatibleVersionError, ProtocolVersion};
+use overclock_protocol::worker::ProcessId;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -28,18 +29,16 @@ fn check<T: Serialize + DeserializeOwned + Debug>(valid: &[&str], invalid: &[&st
 #[test]
 fn ids_are_short_ascii_text() {
     let quoted = |length: usize| format!("{:?}", "a".repeat(length));
-    check::<RequestId>(
-        &[r#""a""#, r#""aZ09_-""#, &quoted(64)],
-        &[
-            r#""""#,
-            &quoted(65),
-            r#""é""#,
-            r#""a b""#,
-            r#""a.b""#,
-            "1",
-            "null",
-        ],
-    );
+    let longest = quoted(64);
+    let too_long = quoted(65);
+    let ids = [r#""a""#, r#""aZ09_-""#, &longest];
+    let not_ids = [
+        r#""""#, &too_long, r#""é""#, r#""a b""#, r#""a.b""#, "1", "null",
+    ];
+    check::<RequestId>(&ids, &not_ids);
+    check::<BootId>(&ids, &not_ids);
+    check::<StartId>(&ids, &not_ids);
+    check::<RuntimeCookie>(&ids, &not_ids);
     check::<Feature>(&[r#""gc_pauses2""#], &[r#""GC""#, r#""gc-pauses""#]);
     // The constructor and the decoder use the same check.
     assert!(RequestId::new("é").is_err());
@@ -63,6 +62,7 @@ fn integers_stay_in_range_and_have_one_form() {
     check::<RelativeNanos>(&["0", "9007199254740991"], &["9007199254740992"]);
     check::<Sequence>(&["1", "9007199254740991"], &["0", "9007199254740992"]);
     check::<TargetGeneration>(&["1", "9007199254740991"], &["0", "9007199254740992"]);
+    check::<ProcessId>(&["1", "2147483647"], &["0", "2147483648", "-1", "null"]);
     check::<TimeoutMillis>(&["1", "600000"], &["0", "600001"]);
     assert!(Count::new(MAX_JSON_INTEGER + 1).is_err());
 }

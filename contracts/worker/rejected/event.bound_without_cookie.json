@@ -1,0 +1,1 @@
+{"schema": "worker", "major": 1, "sequence": 7, "event": {"type": "bound", "target_id": "target-A", "generation": 2, "runtime_version": "11.0.1", "anchor": {"monotonic": "81000000000", "utc": "1790000000000000000", "uncertainty_ns": 1200}}}

@@ -53,6 +53,7 @@ Some integers have a smaller range:
 | --- | --- |
 | Sequence, target generation | 1 to 2^53 − 1 |
 | `timeout_ms` | 1 to 600,000 |
+| Process ID | 1 to 2,147,483,647 |
 | Major version, minor version | 0 to 4,294,967,295 |
 
 A parser must keep every bit of a measured value. Some parsers round the last digit in their default mode.

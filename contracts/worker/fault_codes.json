@@ -2,6 +2,7 @@
   "target_exited",
   "diagnostics_disabled_or_unavailable",
   "access_denied",
+  "target_excluded",
   "runtime_unsupported",
   "session_busy",
   "incompatible_protocol",
