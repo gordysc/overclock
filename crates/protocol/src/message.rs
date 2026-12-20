@@ -5,6 +5,7 @@ use std::str;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 use crate::ids::RequestId;
 use crate::sequence::Sequence;
@@ -105,16 +106,21 @@ impl DecodeFailure {
 }
 
 /// The fields that every major version of every schema has.
+///
+/// `'a` is the lifetime of the payload, which the raw fields borrow.
 #[derive(Deserialize)]
-struct Header {
+struct Header<'a> {
     /// The name of the schema.
     schema: String,
     /// The major version of the schema.
     major: u32,
-    /// The request ID. Any JSON value is possible, because another major version can change it.
-    request_id: Option<Value>,
+    /// The request ID as JSON text. Any JSON value is possible, because another major version can
+    /// change it. A [`Value`] refuses some of them, for example `1e999`, before the version check.
+    #[serde(borrow)]
+    request_id: Option<&'a RawValue>,
     /// The sequence, with the same rule.
-    sequence: Option<Value>,
+    #[serde(borrow)]
+    sequence: Option<&'a RawValue>,
 }
 
 /// An envelope together with its header.
@@ -165,15 +171,15 @@ pub fn decode<E: Envelope>(payload: &[u8]) -> Result<E, DecodeError> {
         reason,
         request_id: header
             .request_id
-            .and_then(|id| serde_json::from_value(id).ok()),
+            .and_then(|id| serde_json::from_str(id.get()).ok()),
         sequence: header
             .sequence
-            .and_then(|value| serde_json::from_value(value).ok()),
+            .and_then(|value| serde_json::from_str(value.get()).ok()),
     })
 }
 
 /// Makes sure that `payload` is a JSON object and reads its header fields.
-fn read_header(payload: &[u8]) -> Result<(&str, Header), DecodeFailure> {
+fn read_header(payload: &[u8]) -> Result<(&str, Header<'_>), DecodeFailure> {
     let malformed = |error: String| DecodeFailure::MalformedJson(error);
     let text = str::from_utf8(payload).map_err(|error| malformed(error.to_string()))?;
     // `IgnoredAny` checks the grammar of the whole text. It stores nothing and does not recurse, so
@@ -188,7 +194,7 @@ fn read_header(payload: &[u8]) -> Result<(&str, Header), DecodeFailure> {
 }
 
 /// Checks the header and then decodes the envelope.
-fn decode_body<E: Envelope>(text: &str, header: &Header) -> Result<E, DecodeFailure> {
+fn decode_body<E: Envelope>(text: &str, header: &Header<'_>) -> Result<E, DecodeFailure> {
     if header.schema != E::SCHEMA {
         return Err(DecodeFailure::WrongSchema(header.schema.clone()));
     }

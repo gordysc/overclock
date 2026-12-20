@@ -1,0 +1,1 @@
+{"schema":"worker","major":1,"request_id":"req_01","sequence":1e999,"timeout_ms":1000,"command":{"type":"shutdown"}}
