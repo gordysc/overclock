@@ -1,16 +1,35 @@
 //! Ranges on the monotonic clock of one machine.
 
 use overclock_protocol::units::MonotonicNanos;
+use serde::{Deserialize, Serialize};
 
 /// A range of time with its start and without its end.
 ///
 /// Two ranges that touch therefore share no moment. A range with an equal start and end is empty.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "Ends")]
 pub struct TimeRange {
     /// The first moment in the range.
     start: MonotonicNanos,
     /// The first moment after the range.
     end: MonotonicNanos,
+}
+
+/// The fields of a range before the check.
+#[derive(Deserialize)]
+struct Ends {
+    /// The first moment in the range.
+    start: MonotonicNanos,
+    /// The first moment after the range.
+    end: MonotonicNanos,
+}
+
+impl TryFrom<Ends> for TimeRange {
+    type Error = InvalidTimeRangeError;
+
+    fn try_from(ends: Ends) -> Result<Self, Self::Error> {
+        Self::new(ends.start, ends.end)
+    }
 }
 
 /// The range ends before it starts.

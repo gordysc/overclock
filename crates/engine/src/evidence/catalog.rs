@@ -13,7 +13,7 @@ use super::files::{PrivateFiles, WriteStep};
 use super::store::Access;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// Marks a SQLite file as an Overclock catalog. The bytes are the text `OCLK`.
 const APPLICATION_ID: i64 = 0x4F43_4C4B;

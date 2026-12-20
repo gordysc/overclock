@@ -35,6 +35,8 @@ serde = { version = "1.0", features = ["derive"] }
 # The JSON format for serde. Without `float_roundtrip`, a parsed number can differ in its last bit.
 # `raw_value` keeps a part of the input as text, so that a later step can check it.
 serde_json = { version = "1.0", features = ["float_roundtrip", "raw_value"] }
+# Calculates SHA-256 checksums.
+sha2 = "0.11"
 # Compares secrets in constant time, so the time of a refusal does not tell how much was correct.
 subtle = "2.6"
 # Creates directories for tests and deletes them after the test.
@@ -51,6 +53,8 @@ tokio = "1.54"
 tracing = "0.1"
 # Writes the events as text. `fmt` is the text format.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+# Compresses blocks of samples. It compiles the zstd library from C source.
+zstd = "0.14"
 
 # Lints apply to each member that sets `[lints] workspace = true`. CI turns warnings into errors.
 [workspace.lints.rust]

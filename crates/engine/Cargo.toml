@@ -20,17 +20,21 @@ overclock-protocol.workspace = true
 rusqlite.workspace = true
 # `fs` reads the free space.
 rustix = { workspace = true, features = ["fs"] }
+# The manifest and the content of the blocks are JSON.
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 # `net` has the Unix sockets, `rt` the tasks, `sync` the channels, `signal` the handlers for SIGTERM
 # and SIGINT, `time` the timers and `macros` the `select!` macro.
 tokio = { workspace = true, features = ["macros", "net", "rt", "signal", "sync", "time"] }
 tracing.workspace = true
+zstd.workspace = true
 
 # Cargo builds these for the tests only.
 [dev-dependencies]
 # Counts the bytes that a closure allocates.
 allocation-counter = "0.8"
-serde_json.workspace = true
 tempfile.workspace = true
 # `test-util` can pause the clock, so that a test of a two-minute limit takes no time.
 tokio = { workspace = true, features = ["test-util"] }

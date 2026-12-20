@@ -3,10 +3,12 @@
 use std::ffi::OsStr;
 use std::fs::{self, Permissions};
 use std::io::{self, ErrorKind};
+use std::mem;
+use std::ops::Range;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusqlite::params;
 use rustix::fs::Mode;
@@ -17,55 +19,95 @@ use super::*;
 use crate::evidence::{DataDirectory, Disk, EvidenceStore, StoreOptions, SystemDisk};
 
 /// The free space that the store of a test must leave.
-const RESERVE: u64 = 1000;
+pub(in crate::evidence) const RESERVE: u64 = 1000;
 
 /// The current schema and two more versions.
-const THREE_VERSIONS: &[&str] = &[
+pub(in crate::evidence) const THREE_VERSIONS: &[&str] = &[
     MIGRATIONS[0],
     "ALTER TABLE capture ADD COLUMN second TEXT;",
     "ALTER TABLE capture ADD COLUMN third TEXT;",
 ];
 
-/// A disk with a fixed free space. It can fail one write.
+/// One call to a [`FakeDisk`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::evidence) enum Event {
+    /// A write starts.
+    Before(WriteStep),
+    /// A path goes to the disk, with the names that the directory has at this moment. A file has
+    /// the name `content`, if it is not empty.
+    Sync(PathBuf, Vec<String>),
+}
+
+/// A disk with a fixed free space that writes down each call. A range of calls can fail.
 #[derive(Debug)]
-struct FakeDisk {
+pub(in crate::evidence) struct FakeDisk {
     /// The free space.
-    available: u64,
-    /// The number of the write that fails and its error.
-    failure: Option<(usize, ErrorKind)>,
-    /// The number of writes so far.
-    writes: AtomicUsize,
+    pub available: AtomicU64,
+    /// The numbers of the calls that fail, and their error.
+    failing: (Range<usize>, ErrorKind),
+    /// The calls so far.
+    events: Mutex<Vec<Event>>,
 }
 
 impl FakeDisk {
+    /// Creates a disk on which one call can fail.
     fn new(available: u64, failure: Option<(usize, ErrorKind)>) -> Arc<Self> {
+        let (call, kind) = failure.unwrap_or((usize::MAX - 1, ErrorKind::Other));
+        Self::failing(available, call..call + 1, kind)
+    }
+
+    /// Creates a disk on which a range of calls fails.
+    pub fn failing(available: u64, calls: Range<usize>, kind: ErrorKind) -> Arc<Self> {
         Arc::new(Self {
-            available,
-            failure,
-            writes: AtomicUsize::new(0),
+            available: available.into(),
+            failing: (calls, kind),
+            events: Mutex::default(),
         })
     }
-}
 
-impl Disk for FakeDisk {
-    fn available(&self, _: &Path) -> io::Result<u64> {
-        Ok(self.available)
+    /// Returns the calls since the last time.
+    pub fn take_events(&self) -> Vec<Event> {
+        mem::take(&mut self.events.lock().expect("event lock poisoned"))
     }
 
-    fn before(&self, _: WriteStep) -> io::Result<()> {
-        let write = self.writes.fetch_add(1, Ordering::Relaxed);
-        match self.failure {
-            Some((failing, kind)) if failing == write => Err(kind.into()),
+    /// Writes down a call.
+    fn call(&self, event: Event) -> io::Result<()> {
+        let mut events = self.events.lock().expect("event lock poisoned");
+        events.push(event);
+        match &self.failing {
+            (calls, kind) if calls.contains(&(events.len() - 1)) => Err((*kind).into()),
             _ => Ok(()),
         }
     }
 }
 
+impl Disk for FakeDisk {
+    fn available(&self, _: &Path) -> io::Result<u64> {
+        Ok(self.available.load(Ordering::Relaxed))
+    }
+
+    fn before(&self, step: WriteStep) -> io::Result<()> {
+        self.call(Event::Before(step))
+    }
+
+    fn sync(&self, path: &Path) -> io::Result<()> {
+        let names = if path.is_dir() {
+            let entries = fs::read_dir(path)?.map(|entry| Ok(entry?.file_name()));
+            let names = entries.collect::<io::Result<Vec<_>>>()?.into_iter();
+            names.map(|name| name.to_string_lossy().into()).collect()
+        } else {
+            let content = fs::read(path)?;
+            Vec::from_iter((!content.is_empty()).then(|| "content".to_owned()))
+        };
+        self.call(Event::Sync(path.to_owned(), names))
+    }
+}
+
 /// A data directory without a catalog. Its path is not UTF-8.
-struct Place(TempDir);
+pub(in crate::evidence) struct Place(TempDir);
 
 impl Place {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let place = Self(TempDir::new().expect("a temporary directory"));
         let created = fs::DirBuilder::new().mode(0o700).create(place.root());
         created.expect("a free name");
@@ -82,11 +124,11 @@ impl Place {
         place
     }
 
-    fn root(&self) -> PathBuf {
+    pub fn root(&self) -> PathBuf {
         self.0.path().join(OsStr::from_bytes(b"it's 100% \xff?"))
     }
 
-    fn file(&self, entry: &str) -> PathBuf {
+    pub fn file(&self, entry: &str) -> PathBuf {
         self.root().join(entry)
     }
 
@@ -96,15 +138,19 @@ impl Place {
         DataDirectory::acquire(&self.root().join("")).expect("a lock file")
     }
 
-    fn files(&self, disk: Arc<dyn Disk>) -> Result<PrivateFiles, EvidenceError> {
+    pub fn files(&self, disk: Arc<dyn Disk>) -> Result<PrivateFiles, EvidenceError> {
         PrivateFiles::open(self.acquire().expect("no writer"), disk, RESERVE)
     }
 
-    fn open_on(&self, disk: Arc<dyn Disk>, migrations: &[&str]) -> Result<Catalog, EvidenceError> {
+    pub fn open_on(
+        &self,
+        disk: Arc<dyn Disk>,
+        migrations: &[&str],
+    ) -> Result<Catalog, EvidenceError> {
         Catalog::open_with(self.files(disk)?, migrations)
     }
 
-    fn open(&self, migrations: &[&str]) -> Result<Catalog, EvidenceError> {
+    pub fn open(&self, migrations: &[&str]) -> Result<Catalog, EvidenceError> {
         self.open_on(FakeDisk::new(u64::MAX, None), migrations)
     }
 
@@ -149,7 +195,7 @@ fn version_of(path: &Path) -> i64 {
     read_version(&connection).expect("an Overclock catalog")
 }
 
-fn mode(path: &Path) -> u32 {
+pub(in crate::evidence) fn mode(path: &Path) -> u32 {
     let metadata = fs::symlink_metadata(path).expect("the entry exists");
     metadata.permissions().mode() & 0o7777
 }
@@ -378,8 +424,9 @@ fn a_failure_at_each_step_leaves_a_catalog_that_opens_again() {
                 }
                 failures += 1;
             }
-            // New: 1 file, 4 directories, 3 migrations. Old: 2 for the backup, 3 migrations.
-            assert_eq!(failures, if has_catalog { 5 } else { 8 });
+            // New: 2 calls for the catalog and each of the 4 directories, and 3 migrations. Old: 5
+            // calls for the backup, and 3 migrations.
+            assert_eq!(failures, if has_catalog { 8 } else { 13 });
         }
     }
 }
