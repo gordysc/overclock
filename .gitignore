@@ -1,0 +1,18 @@
+# Rust
+/target/
+
+# Frontend
+node_modules/
+/apps/desktop/dist/
+/apps/desktop/src-tauri/gen/
+*.tsbuildinfo
+
+# .NET
+bin/
+obj/
+TestResults/
+
+# Editors
+.idea/
+.vs/
+*.user
