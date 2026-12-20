@@ -17,6 +17,12 @@ on:
 permissions:
   contents: read
 
+# A newer build must supersede older runs even while they are still building.
+# Pushes and manual runs on master share a group. Each PR has its own ref.
+concurrency:
+  group: architecture-site-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -49,9 +55,6 @@ jobs:
     permissions:
       pages: write
       id-token: write
-    concurrency:
-      group: github-pages
-      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url }}
