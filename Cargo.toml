@@ -27,6 +27,8 @@ serde = { version = "1.0", features = ["derive"] }
 # The JSON format for serde. Without `float_roundtrip`, a parsed number can differ in its last bit.
 # `raw_value` keeps a part of the input as text, so that a later step can check it.
 serde_json = { version = "1.0", features = ["float_roundtrip", "raw_value"] }
+# Compares secrets in constant time, so the time of a refusal does not tell how much was correct.
+subtle = "2.6"
 # Hosts the React workbench in a native window that uses the system webview.
 tauri = "2.13"
 # Build script half of Tauri. It prepares the configuration and permissions at compile time.

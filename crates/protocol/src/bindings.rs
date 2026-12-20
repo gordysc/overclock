@@ -106,6 +106,8 @@ fn bindings_describe_the_json_of_each_kind_of_type() {
         r#"type: "cancel""#,
         r#""deadline_exceeded""#,
         "retry_after_ms?: RetryAfterMillis,",
+        "grant_id?: GrantId,",
+        "target_id?: TargetId,",
         "{ result: OperationResult }) & { error?: never }",
         "{ error: RequestError }) & { result?: never }",
     ] {

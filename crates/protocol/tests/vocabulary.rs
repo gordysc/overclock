@@ -2,7 +2,9 @@
 
 use std::fmt::Debug;
 
-use overclock_protocol::ids::{BootId, Feature, RequestId, RuntimeCookie, StartId};
+use overclock_protocol::ids::{
+    BootId, Feature, RequestId, RuntimeCookie, Secret, StartId, TopicName,
+};
 use overclock_protocol::sequence::{Observation, Sequence, SequenceRange, SequenceTracker};
 use overclock_protocol::units::{
     Count, FiniteValue, MAX_JSON_INTEGER, MonotonicNanos, RelativeNanos, TargetGeneration,
@@ -40,8 +42,43 @@ fn ids_are_short_ascii_text() {
     check::<StartId>(&ids, &not_ids);
     check::<RuntimeCookie>(&ids, &not_ids);
     check::<Feature>(&[r#""gc_pauses2""#], &[r#""GC""#, r#""gc-pauses""#]);
+    check::<TopicName>(
+        &[r#""live_counters2""#],
+        &[r#""Live""#, r#""live-counters""#],
+    );
     // The constructor and the decoder use the same check.
     assert!(RequestId::new("é").is_err());
+}
+
+#[test]
+fn secrets_are_64_lowercase_hexadecimal_characters() {
+    let quoted = |text: &str, count: usize| format!("{:?}", text.repeat(count));
+    check::<Secret>(
+        &[&quoted("0", 64), &quoted("9", 64), &quoted("af", 32)],
+        &[
+            r#""""#,
+            &quoted("a", 63),
+            &quoted("a", 65),
+            &quoted("A", 64),
+            &quoted("g", 64),
+            // 64 bytes, but only 32 characters.
+            &quoted("é", 32),
+            "null",
+        ],
+    );
+}
+
+#[test]
+fn secrets_are_equal_only_when_every_character_is_equal() {
+    let secret = |text: String| Secret::new(text).expect("a valid secret");
+    let zeros = || secret("0".repeat(64));
+
+    assert_eq!(zeros(), zeros());
+    for position in 0..64 {
+        let mut other = "0".repeat(64);
+        other.replace_range(position..=position, "1");
+        assert_ne!(zeros(), secret(other), "position {position}");
+    }
 }
 
 #[test]

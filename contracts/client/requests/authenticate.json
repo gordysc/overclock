@@ -1,0 +1,10 @@
+{
+  "schema": "client",
+  "major": 1,
+  "request_id": "r-1",
+  "timeout_ms": 5000,
+  "operation": {
+    "type": "authenticate",
+    "secret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  }
+}

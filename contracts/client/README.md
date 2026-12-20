@@ -28,12 +28,36 @@ A response with both a `result` and an `error` is not valid. A response with nei
 
 | Type | Request | Result |
 | --- | --- | --- |
-| `hello` | The `version` and the `features` of the client. It is the first request. | The `engine_instance_id` and the `capabilities` of the engine. A restarted engine has a new instance ID. |
+| `hello` | The `version` and the `features` of the client. | The `engine_instance_id` and the `capabilities` of the engine. A restarted engine has a new instance ID. |
+| `authenticate` | The `secret` of a credential. Also its `grant_id`, if the credential belongs to a grant. | No fields. |
+| `subscribe` | The `topic` and the `workspace_id`. Also a `target_id`, if the topic is about one target. | The `subscription_id`. |
+| `unsubscribe` | The `subscription_id`. | No fields. An unknown subscription, or one that already ended, is not an error. |
 | `cancel` | The `request_id` of the request to cancel. | No fields. A request that already ended is not an error. |
 
 The cancelled request still gets one response: the `cancelled` error, or its usual response if it ended first. A cancellation never stops a capture.
 
-Authentication and subscriptions belong to [#4](https://github.com/gordysc/overclock/issues/4), targets to [#5](https://github.com/gordysc/overclock/issues/5) and evidence to [#9](https://github.com/gordysc/overclock/issues/9).
+Targets belong to [#5](https://github.com/gordysc/overclock/issues/5) and evidence to [#9](https://github.com/gordysc/overclock/issues/9).
+
+### Connection order
+
+1. The client sends `hello` and waits for the result.
+2. The client sends `authenticate` and waits for the result.
+3. The client sends all other requests, in any order.
+
+The client sends `hello` and `authenticate` one time each. After a request that breaks this order, the engine closes the connection.
+
+### Credentials
+
+A secret is 32 random bytes, written as 64 characters from `0-9` and `a-f`. Never put a secret in a log, an error, a process argument or an environment variable.
+
+There are two kinds of credential:
+
+- The management credential, for the desktop and the CLI of the local user. The client sends no `grant_id`.
+- The credential of one grant, for an agent. The client sends the `grant_id`.
+
+The client does not state a role. The engine derives the access from the credential that the secret matches, and that access stays the same for the connection.
+
+If the credential is not valid, the engine answers `unauthorized` and closes the connection. The error is the same for a wrong secret and for an unknown grant.
 
 ## Updates
 
@@ -41,9 +65,15 @@ Authentication and subscriptions belong to [#4](https://github.com/gordysc/overc
 | --- | --- | --- |
 | `snapshot` | `state` | The full state. It replaces the state that the client has. |
 | `delta` | `changes` | The changes since the previous update. |
-| `gap` | None | The engine dropped updates for a slow client. Fetch the state again. |
+| `gap` | None | The engine cannot send every update, for example because the client is slow. This is the last update. |
 
-Each subscription has its own sequence. The first update has sequence 1, and each update that the engine sends adds 1. A gap marker thus has the next sequence, not a range of dropped updates. If a sequence is missing, also fetch the state again.
+A topic name has 1 to 64 characters from `a-z`, `0-9` and `_`. If the topic, the workspace or the target is unknown, the engine answers `subscribe` with `not_found`. The error is the same for one that exists but is outside the access of the client.
+
+The response to `subscribe` always comes before the first update. The first update is a snapshot, or a gap if the engine cannot send the state.
+
+Each subscription has its own sequence. The first update has sequence 1, and each update that the engine sends adds 1. A gap marker thus has the next sequence, not a range of dropped updates.
+
+**A gap ends the subscription.** It is the last update with that subscription ID. To continue, subscribe again. The new subscription has a new ID and starts at sequence 1. If a sequence is missing, also unsubscribe and then subscribe again.
 
 Each topic defines its `state` and its `changes`. The `rows` in the golden updates are an example for the tests only.
 
@@ -59,8 +89,8 @@ An error has a `code`, a `message` for a person, and an optional `retry_after_ms
 | `deadline_exceeded` | The timeout of the request ended first. |
 | `cancelled` | The client cancelled the request. |
 | `overloaded` | The engine has too much work. Send the request again after `retry_after_ms`. |
-| `unauthorized` | The client does not have the permission. |
-| `not_found` | The engine does not have the object that the request names. |
+| `unauthorized` | The credential is not valid, or it does not permit the operation. |
+| `not_found` | The engine does not have the object that the request names, or the client has no access to it. |
 | `internal` | The engine has a defect. |
 
 A client must accept a code that it does not know, because a later minor version can add one. These codes are separate from the fault codes of a worker.

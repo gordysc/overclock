@@ -1,13 +1,21 @@
 // This file has no runtime use. `pnpm check` fails when a generated type does not accept the
 // JSON in contracts/client. The Rust tests prove that the JSON is what the engine sends.
 
+import authenticateRequest from "../../../../../../contracts/client/requests/authenticate.json";
+import authenticateGrantRequest from "../../../../../../contracts/client/requests/authenticate_grant.json";
 import cancelRequest from "../../../../../../contracts/client/requests/cancel.json";
 import helloRequest from "../../../../../../contracts/client/requests/hello.json";
+import subscribeRequest from "../../../../../../contracts/client/requests/subscribe.json";
+import subscribeTargetRequest from "../../../../../../contracts/client/requests/subscribe_target.json";
+import unsubscribeRequest from "../../../../../../contracts/client/requests/unsubscribe.json";
+import authenticateResponse from "../../../../../../contracts/client/responses/authenticate.json";
 import cancelResponse from "../../../../../../contracts/client/responses/cancel.json";
 import errorResponse from "../../../../../../contracts/client/responses/error.json";
 import retryResponse from "../../../../../../contracts/client/responses/error_retry.json";
 import unknownCodeResponse from "../../../../../../contracts/client/responses/error_unknown_code.json";
 import helloResponse from "../../../../../../contracts/client/responses/hello.json";
+import subscribeResponse from "../../../../../../contracts/client/responses/subscribe.json";
+import unsubscribeResponse from "../../../../../../contracts/client/responses/unsubscribe.json";
 import deltaUpdate from "../../../../../../contracts/client/updates/delta.json";
 import gapUpdate from "../../../../../../contracts/client/updates/gap.json";
 import snapshotUpdate from "../../../../../../contracts/client/updates/snapshot.json";
@@ -45,13 +53,29 @@ type RowsUpdate = UpdateEnvelope<Rows, Rows>;
 
 export const requests: [
   AsImported<RequestEnvelope & { operation: { type: "hello" } }>,
+  AsImported<RequestEnvelope & { operation: { type: "authenticate" } }>,
+  AsImported<RequestEnvelope & { operation: { type: "authenticate" } }>,
+  AsImported<RequestEnvelope & { operation: { type: "subscribe" } }>,
+  AsImported<RequestEnvelope & { operation: { type: "subscribe" } }>,
+  AsImported<RequestEnvelope & { operation: { type: "unsubscribe" } }>,
   AsImported<RequestEnvelope & { operation: { type: "cancel" } }>,
-] = [helloRequest, cancelRequest];
+] = [
+  helloRequest,
+  authenticateRequest,
+  authenticateGrantRequest,
+  subscribeRequest,
+  subscribeTargetRequest,
+  unsubscribeRequest,
+  cancelRequest,
+];
 
 export const results: [
   AsImported<ResponseEnvelope & { result: { type: "hello" } }>,
+  AsImported<ResponseEnvelope & { result: { type: "authenticate" } }>,
+  AsImported<ResponseEnvelope & { result: { type: "subscribe" } }>,
+  AsImported<ResponseEnvelope & { result: { type: "unsubscribe" } }>,
   AsImported<ResponseEnvelope & { result: { type: "cancel" } }>,
-] = [helloResponse, cancelResponse];
+] = [helloResponse, authenticateResponse, subscribeResponse, unsubscribeResponse, cancelResponse];
 
 export const errors: [ErrorResponse, ErrorResponse, ErrorResponse] = [
   errorResponse,

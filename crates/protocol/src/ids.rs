@@ -1,8 +1,10 @@
-//! Opaque IDs and open names. Each kind is a separate type, so the compiler rejects a mix-up.
+//! Opaque IDs, open names and the credential secret. Each kind is a separate type, so the compiler
+//! rejects a mix-up.
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use subtle::ConstantTimeEq;
 
 /// The text breaks the rule of its type.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -111,6 +113,16 @@ text_type!(
     RuntimeCookie
 );
 text_type!(
+    /// Names a grant, which is the access that the user gave to one agent. It is not a secret.
+    GrantId
+);
+text_type!(
+    /// Names the kind of state that a client can subscribe to.
+    TopicName,
+    "a-z, 0-9 and '_'",
+    b'a'..=b'z' | b'0'..=b'9' | b'_'
+);
+text_type!(
     /// Names an optional part of a schema that both peers must support.
     Feature,
     "a-z, 0-9 and '_'",
@@ -122,3 +134,64 @@ text_type!(
     "a-z, 0-9 and '_'",
     b'a'..=b'z' | b'0'..=b'9' | b'_'
 );
+
+/// The text is not a secret. The error never repeats the text, because it can be almost correct.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a secret must have {} characters from 0-9 and a-f", Secret::LENGTH)]
+pub struct InvalidSecretError;
+
+/// The secret of a credential: 32 random bytes as 64 lowercase hexadecimal characters.
+// The type has no `Display`, and its `Debug` hides the value, so that no log or error shows it. Only
+// serde writes the value, because a message must carry it. `text_type!` does not fit here, because
+// its `Debug`, `Display` and equality are not safe for a secret.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(specta::Type), specta(type = String))]
+#[serde(try_from = "String")]
+pub struct Secret(String);
+
+impl Secret {
+    /// The number of characters in a secret.
+    const LENGTH: usize = 64;
+
+    /// Checks `text` and wraps it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the length or a character is not valid.
+    pub fn new(text: impl Into<String>) -> Result<Self, InvalidSecretError> {
+        let text = text.into();
+        let valid = text.len() == Self::LENGTH
+            && text
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        valid.then_some(Self(text)).ok_or(InvalidSecretError)
+    }
+}
+
+impl TryFrom<String> for Secret {
+    type Error = InvalidSecretError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::new(text)
+    }
+}
+
+// Every message type derives `Debug`, so a derived one here would put the secret in any log of a
+// request.
+impl fmt::Debug for Secret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Secret(<hidden>)")
+    }
+}
+
+// A derived `==` can stop at the first difference. Its duration then tells an attacker how many
+// characters are correct. `ct_eq` always reads both texts to the end.
+impl PartialEq for Secret {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_bytes().ct_eq(other.0.as_bytes()).into()
+    }
+}
+
+// `Eq` has no methods. It promises that each value is equal to itself, and the message types that
+// hold a secret need it for their own `Eq`.
+impl Eq for Secret {}

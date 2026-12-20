@@ -1,0 +1,12 @@
+{
+  "schema": "client",
+  "major": 1,
+  "request_id": "r-1",
+  "timeout_ms": 5000,
+  "operation": {
+    "type": "subscribe",
+    "topic": "live_counters",
+    "workspace_id": "w-1",
+    "target_id": "t-1"
+  }
+}
