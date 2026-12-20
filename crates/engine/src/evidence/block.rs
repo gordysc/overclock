@@ -135,10 +135,6 @@ pub(super) fn encode<T: Serialize>(
 ///
 /// The function trusts no length in the file. It allocates at most [`MAX_PAYLOAD_BYTES`] for the
 /// message.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the reading part of #9 uses it")
-)]
 pub(super) fn decode(file: &[u8]) -> Result<(BlockEntry, Vec<u8>), Damage> {
     let corrupt = Damage::Corrupt;
     let (content, checksum) = file.split_last_chunk::<32>().ok_or(corrupt)?;

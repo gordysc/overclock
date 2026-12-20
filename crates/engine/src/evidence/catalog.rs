@@ -123,10 +123,6 @@ impl Catalog {
     }
 
     /// Opens a connection that can only read. It never waits for the writer.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the reading part of #9 uses it")
-    )]
     pub(super) fn reader(&self) -> Result<Connection, EvidenceError> {
         open_reader(&self.files.path(CATALOG))
     }
